@@ -1,0 +1,1655 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+	<meta charset="utf-8" />
+	<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+	<meta name="theme-color" content="#14110d" />
+	<title>声音克隆</title>
+	<style>
+		:root {
+			color-scheme: dark;
+			--ground: #14110d;
+			--ink: #faf5ea;
+			--soft: #bfb39f;
+			--line: rgba(255, 238, 208, 0.15);
+			--glass: rgba(43, 36, 27, 0.62);
+			--field: rgba(12, 10, 7, 0.55);
+			--gold: #f2b84f;
+			--gold-fill: linear-gradient(100deg, #f8cb70, #e8a236);
+			--on-gold: #1f1505;
+			--red-fill: linear-gradient(100deg, #cf3620, #bb2a17);
+			--ok: #b5d49a;
+			--err: #ff9f8a;
+			--spring: cubic-bezier(0.16, 1, 0.3, 1);
+			--bounce: cubic-bezier(0.34, 1.5, 0.5, 1);
+		}
+		* { box-sizing: border-box; margin: 0; padding: 0; min-width: 0; }
+		body {
+			min-height: 100vh;
+			background: var(--ground);
+			color: var(--ink);
+			font: 16px/1.6 "Source Han Sans SC", "Noto Sans CJK SC", "Alibaba PuHuiTi", -apple-system, sans-serif;
+			-webkit-font-smoothing: antialiased;
+			overflow-x: clip;
+			accent-color: var(--gold);
+			scrollbar-color: #6b5c44 transparent;
+		}
+		::selection { background: var(--gold); color: var(--on-gold); }
+		audio, .hidden, [hidden] { display: none !important; }
+		button, input, textarea, select { font: inherit; color: inherit; }
+		button, a, label, select, input { touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+		button { border: 0; background: none; cursor: pointer; white-space: nowrap; }
+		button:disabled { cursor: not-allowed; }
+		/* The ring appears only while moving with Tab; otherwise any key press would frame the last clicked button */
+		:focus { outline: none; }
+		.by-keyboard :focus-visible:not(h1) { outline: 2px solid var(--gold); outline-offset: 3px; }
+
+		/* Ambient light; its colors follow the current step */
+		.aurora { position: fixed; inset: 0; overflow: hidden; z-index: -1; pointer-events: none; }
+		.aurora i { position: absolute; width: 90vmax; height: 90vmax; border-radius: 50%; opacity: 0.6; transition: opacity 1.4s; will-change: transform; }
+		.aurora i:nth-child(1) { left: -24vmax; top: -38vmax; background: radial-gradient(circle, rgba(190, 124, 38, 0.3), transparent 62%); animation: drift-a 22s ease-in-out infinite alternate; }
+		.aurora i:nth-child(2) { right: -28vmax; top: -14vmax; background: radial-gradient(circle, rgba(150, 104, 52, 0.26), transparent 60%); animation: drift-b 27s ease-in-out infinite alternate; }
+		.aurora i:nth-child(3) { left: 0; bottom: -56vmax; background: radial-gradient(circle, rgba(176, 102, 40, 0.2), transparent 60%); animation: drift-c 25s ease-in-out infinite alternate; }
+		body[data-step="record"] .aurora i:nth-child(2) { opacity: 0.35; }
+		body[data-step="generate"] .aurora i:nth-child(2), body[data-step="confirm"] .aurora i:nth-child(3) { opacity: 0.85; }
+		.is-recording .aurora i:nth-child(3) { opacity: 1; }
+		@keyframes drift-a { to { transform: translate(16vmax, 12vmax) scale(1.15); } }
+		@keyframes drift-b { to { transform: translate(-18vmax, 10vmax) scale(0.9); } }
+		@keyframes drift-c { to { transform: translate(14vmax, -14vmax) scale(1.2); } }
+
+		#sparks, #orb { position: fixed; left: 0; top: 0; pointer-events: none; }
+		#sparks { width: 100vw; height: 100vh; }
+		#orb { width: 800px; height: 800px; transform-origin: 0 0; will-change: transform; }
+
+		/* Header */
+		.bar { position: relative; z-index: 2; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 24px; height: 80px; padding: 0 max(36px, env(safe-area-inset-right)) 0 max(36px, env(safe-area-inset-left)); transition: opacity 0.4s; }
+		.brand { display: flex; align-items: center; gap: 12px; font-size: 19px; font-weight: 700; }
+		.brand-mark { display: flex; align-items: center; gap: 3px; height: 24px; }
+		.brand-mark i { width: 3px; height: 100%; border-radius: 2px; background: var(--gold); animation: eq 1.5s ease-in-out infinite alternate; }
+		.brand-mark i:nth-child(2) { animation-delay: -0.9s; }
+		.brand-mark i:nth-child(3) { animation-delay: -0.4s; }
+		.brand-mark i:nth-child(4) { animation-delay: -1.3s; }
+		@keyframes eq { from { transform: scaleY(0.25); } to { transform: scaleY(1); } }
+		.steps { position: relative; display: flex; list-style: none; padding: 5px; border: 1px solid var(--line); border-radius: 26px; background: rgba(255, 255, 255, 0.05); }
+		.steps-thumb { position: absolute; top: 5px; left: 0; height: 40px; border-radius: 20px; background: var(--gold-fill); box-shadow: 0 6px 16px rgba(0, 0, 0, 0.35); transition: transform 0.7s var(--spring), width 0.7s var(--spring); }
+		.steps button { position: relative; display: flex; align-items: center; gap: 9px; height: 40px; padding: 0 20px; border-radius: 20px; color: #d9cfbd; transition: color 0.3s; }
+		.steps button:hover:not(:disabled) { color: #fff; }
+		.steps button:disabled { color: #9c907c; }
+		.steps button[aria-current], .steps button[aria-current]:hover:not(:disabled) { color: var(--on-gold); font-weight: 600; }
+		.steps b { font-weight: 600; font-variant-numeric: tabular-nums; }
+		.engine { display: flex; align-items: center; justify-content: flex-end; gap: 16px; font-size: 15px; }
+		.status-dot { display: inline-flex; align-items: center; gap: 9px; color: var(--ok); white-space: nowrap; }
+		.status-dot::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: currentColor; animation: ping 2.4s ease-out infinite; }
+		.status-dot.wait { color: var(--soft); }
+		.status-dot.err { color: var(--err); }
+		@keyframes ping { 0% { box-shadow: 0 0 0 0 rgba(181, 212, 154, 0.5); } 70%, 100% { box-shadow: 0 0 0 11px rgba(181, 212, 154, 0); } }
+		.pick { position: relative; }
+		.pick select { appearance: none; -webkit-appearance: none; height: 42px; padding: 0 38px 0 16px; border: 1px solid var(--line); border-radius: 21px; background-color: #29231a; color: var(--ink); cursor: pointer; transition: background-color 0.2s; }
+		.pick select:hover { background-color: #3a3226; }
+		.pick option { background-color: #29231a; color: var(--ink); }
+		.motion-btn { height: 42px; color: var(--soft); transition: color 0.2s; }
+		.motion-btn:hover { color: var(--ink); }
+		.pick::after { content: ""; position: absolute; right: 18px; top: 14px; width: 7px; height: 7px; border: solid var(--soft); border-width: 0 2px 2px 0; transform: rotate(45deg); pointer-events: none; }
+
+		/* Steps */
+		main { position: relative; z-index: 1; transition: opacity 0.45s, transform 0.7s var(--spring); }
+		.is-busy main { opacity: 0; transform: scale(0.96); }
+		.is-busy .bar { opacity: 0.25; }
+		.step { min-height: calc(100vh - 80px); min-height: calc(100dvh - 80px); padding: 12px max(36px, env(safe-area-inset-right)) max(36px, env(safe-area-inset-bottom)) max(36px, env(safe-area-inset-left)); }
+		h1 { font-size: clamp(34px, 3.5vw, 54px); font-weight: 700; line-height: 1.22; letter-spacing: 0.01em; outline: 0; }
+		h1 .ch { display: inline-block; }
+		.lead { color: var(--soft); font-size: 18px; }
+		.orb-slot { flex: none; }
+
+		.enter h1 .ch { animation: char-in 0.9s var(--spring) both; animation-delay: calc(var(--i) * 38ms); }
+		.enter .rise { animation: rise 0.95s var(--spring) both; animation-delay: calc(var(--d) * 90ms); }
+		@keyframes char-in { from { opacity: 0; transform: translateY(0.7em) rotate(7deg) scale(0.8); filter: blur(8px); } }
+		@keyframes rise { from { opacity: 0; transform: translateY(46px) scale(0.965); } }
+
+		.glass { position: relative; border-radius: 28px; background: var(--glass); backdrop-filter: blur(26px) saturate(1.4); -webkit-backdrop-filter: blur(26px) saturate(1.4); box-shadow: 0 30px 80px rgba(6, 4, 1, 0.45), inset 0 1px 0 rgba(255, 240, 212, 0.1); }
+		/* Edge light that follows the pointer */
+		.glass::before { content: ""; position: absolute; inset: 0; padding: 1.5px; border-radius: inherit; background: radial-gradient(420px circle at var(--mx, 50%) var(--my, 0%), rgba(255, 220, 150, 0.85), rgba(222, 146, 52, 0.42) 38%, rgba(255, 238, 208, 0.13) 72%); -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0); pointer-events: none; }
+
+		.btn { position: relative; overflow: hidden; display: inline-flex; align-items: center; justify-content: center; gap: 11px; height: 60px; padding: 0 36px; border-radius: 30px; background: var(--gold-fill); color: var(--on-gold); font-size: 18px; font-weight: 600; text-decoration: none; white-space: nowrap; box-shadow: 0 12px 28px rgba(0, 0, 0, 0.38), inset 0 1px 0 rgba(255, 255, 255, 0.45); transition: transform 0.45s var(--bounce), box-shadow 0.3s, opacity 0.3s; }
+		.btn::after { content: ""; position: absolute; inset: 0; background: linear-gradient(105deg, transparent 35%, rgba(255, 255, 255, 0.5) 50%, transparent 65%); transform: translateX(-110%); pointer-events: none; }
+		.btn:hover::after { transform: translateX(110%); transition: transform 0.75s ease-out; }
+		/* Hover only grows the button in place, so its edge never slips out from under the pointer */
+		.btn:hover:not(:disabled) { transform: scale(1.035); box-shadow: 0 18px 36px rgba(0, 0, 0, 0.46), inset 0 1px 0 rgba(255, 255, 255, 0.6); }
+		.btn:active:not(:disabled) { transform: scale(0.95); transition-duration: 0.1s; }
+		.btn:disabled { opacity: 0.45; box-shadow: none; }
+		.btn:disabled::after, .btn.plain::after { display: none; }
+		.btn.plain { background: rgba(255, 240, 212, 0.1); color: var(--ink); box-shadow: inset 0 0 0 1px var(--line); }
+		.btn.plain:hover:not(:disabled) { background: rgba(255, 240, 212, 0.18); box-shadow: inset 0 0 0 1px rgba(255, 240, 212, 0.34); }
+		.btn.danger { background: var(--red-fill); color: #fff; }
+		.btn.small { height: 46px; padding: 0 22px; border-radius: 23px; font-size: 16px; }
+		.link { height: 36px; color: #ffd48a; font-weight: 600; transition: color 0.2s; }
+		.link:hover { color: #fff; }
+		.link.quiet { color: var(--soft); font-weight: 400; }
+		.link:disabled { opacity: 0; }
+		.label { display: flex; align-items: center; justify-content: space-between; min-height: 36px; font-weight: 600; }
+		.msg { min-height: 26px; color: var(--soft); overflow-wrap: anywhere; text-wrap: balance; }
+		.msg.ok { color: var(--ok); }
+		.msg.err { color: var(--err); }
+		.field-err { padding: 6px 4px 0; color: var(--err); }
+		.field-err:empty { display: none; }
+
+		/* Step 1: centered, the orb is the microphone */
+		#step-record { display: flex; flex-direction: column; align-items: center; text-align: center; }
+		#step-record .lead { margin-top: 6px; }
+		#step-record .orb-slot { flex: 1 1 200px; width: 100%; min-height: 170px; max-height: 400px; margin: 14px 0; display: grid; place-items: center; }
+		/* Covers just the visible sphere, so clicks beside it do nothing */
+		#recordOrb { height: 84%; aspect-ratio: 1; border-radius: 50%; cursor: pointer; }
+		.script { width: min(880px, 100%); margin-top: 22px; padding: 14px 34px 24px; text-align: left; }
+		.script .label { color: var(--soft); font-weight: 400; }
+		.prompt { font-size: clamp(22px, 2vw, 30px); font-weight: 600; line-height: 1.6; text-wrap: pretty; }
+		.prompt span { transition: color 0.35s; }
+		.is-recording .prompt span { color: #978b78; }
+		.is-recording .prompt .lit { color: #fff6e4; }
+		.swap .prompt span { animation: char-in 0.6s var(--spring) both; animation-delay: calc(var(--i) * 14ms); }
+		.prompt span { display: inline-block; }
+		#recordBtn { min-width: 230px; }
+		#recordBtn svg { width: 24px; height: 24px; }
+		#recordBtn .stop { display: none; width: 16px; height: 16px; border-radius: 4px; background: #fff; }
+		.timer { display: none; font-variant-numeric: tabular-nums; }
+		.is-recording #recordBtn { background: var(--red-fill); color: #fff; }
+		.is-recording #recordBtn svg { display: none; }
+		.is-recording #recordBtn .stop, .is-recording .timer { display: block; }
+		.under { display: grid; margin-top: 14px; min-height: 26px; }
+		.under > * { grid-area: 1 / 1; }
+		.other { color: var(--soft); transition: opacity 0.3s; }
+		.is-recording .other, .under:has(.msg:not(:empty)) .other { opacity: 0; pointer-events: none; }
+		.under .msg { pointer-events: none; }
+		.upload { position: relative; margin: 0 6px; color: #ffd48a; font-weight: 600; cursor: pointer; }
+		.upload:hover { color: #fff; }
+		.by-keyboard .upload:focus-within { outline: 2px solid var(--gold); border-radius: 4px; }
+		.upload input { position: absolute; inset: 0; width: 100%; opacity: 0; font-size: 0; cursor: pointer; }
+
+		/* Steps 2 and 3: the orb beside one panel */
+		.split { display: grid; grid-template-columns: minmax(0, 0.86fr) minmax(0, 1fr); align-items: center; gap: clamp(32px, 5vw, 88px); max-width: 1320px; margin: 0 auto; }
+		.side { display: flex; flex-direction: column; align-items: center; text-align: center; }
+		.side .orb-slot { width: 100%; height: min(44vh, 420px); margin-bottom: 26px; }
+		.side .lead { margin-top: 12px; }
+		.panel { padding: 26px 32px 30px; }
+
+		.take { padding: 8px 0 18px; }
+		.take + .denoise-row, .take + .take { border-top: 1px solid var(--line); padding-top: 18px; }
+		.take.pop, .result.open .player { animation: rise 0.8s var(--spring) both; }
+		.take-name { display: flex; align-items: center; gap: 11px; margin-bottom: 8px; font-weight: 600; }
+		.take-name span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+		.take-name input, .voice input { appearance: none; -webkit-appearance: none; flex: none; width: 20px; height: 20px; border: 2px solid #a4977f; border-radius: 50%; transition: border 0.35s var(--bounce), box-shadow 0.35s; }
+		.take-name input:checked, .voice input:checked { border: 5px solid var(--gold); background: var(--on-gold); }
+		.take-name em { display: none; flex: none; padding: 1px 12px; border-radius: 12px; background: rgba(242, 184, 79, 0.18); color: #ffdc9c; font-style: normal; font-size: 14px; }
+		.has-denoised .take-name { cursor: pointer; }
+		.has-denoised .take-name:has(:checked) em { display: block; }
+		.panel:not(.has-denoised) .take-name input { display: none; }
+		.take-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 8px; }
+		.take-head .take-name { min-width: 0; margin: 0; }
+		.icon-btn { flex: none; display: grid; place-items: center; width: 44px; height: 44px; margin: -8px 0; border: 1px solid var(--line); border-radius: 50%; background: rgba(255, 238, 208, 0.07); color: #ffdc9c; transition: background 0.25s, border-color 0.25s; }
+		.icon-btn svg { width: 20px; height: 20px; transition: transform 0.6s var(--spring); }
+		.icon-btn:hover:not(:disabled) { border-color: var(--gold); background: rgba(242, 184, 79, 0.18); }
+		.icon-btn:hover:not(:disabled) svg { transform: rotate(180deg); }
+		.icon-btn:active:not(:disabled) svg { transform: rotate(360deg); }
+		.denoise-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding-bottom: 18px; }
+		.name-row { padding-top: 14px; border-top: 1px solid var(--line); }
+		.name-row input, .panel textarea { display: block; width: 100%; border: 1px solid #857860; border-radius: 18px; background: var(--field); font-size: 19px; transition: border-color 0.25s, box-shadow 0.25s; }
+		.name-row input { height: 56px; margin-top: 4px; padding: 0 20px; }
+		.name-row input:focus, .panel textarea:focus { outline: 0; border-color: var(--gold); box-shadow: 0 0 0 3px rgba(242, 184, 79, 0.24); }
+		.name-row input[aria-invalid="true"], .panel textarea[aria-invalid="true"] { border-color: var(--err); }
+		::placeholder { color: #a3967f; }
+		.actions { display: flex; gap: 14px; margin: 22px 0 12px; }
+		.actions .btn:last-child { flex: 1; }
+
+		.voices { display: flex; flex-wrap: wrap; gap: 10px; margin: 6px -4px 14px; max-height: 176px; padding: 4px; overflow-y: auto; overscroll-behavior: contain; }
+		.voice { display: flex; align-items: center; gap: 11px; max-width: 100%; height: 50px; padding: 0 20px 0 16px; border: 1px solid var(--line); border-radius: 25px; background: rgba(255, 255, 255, 0.05); cursor: pointer; transition: transform 0.45s var(--bounce), background-color 0.3s, border-color 0.3s, box-shadow 0.3s; animation: rise 0.7s var(--spring) both; animation-delay: calc(var(--i, 0) * 60ms); }
+		.voice span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+		.voice:hover { transform: scale(1.03); background: rgba(255, 240, 212, 0.12); }
+		.voice:has(:checked) { border-color: var(--gold); background: rgba(242, 184, 79, 0.2); font-weight: 600; }
+		.voice.add { border-style: dashed; border-color: rgba(255, 255, 255, 0.36); color: #ffd48a; font-weight: 600; }
+		.voices-note { display: flex; align-items: center; height: 50px; margin-right: 6px; color: var(--soft); text-wrap: balance; }
+		.panel textarea { height: clamp(116px, 20vh, 190px); margin-top: 4px; padding: 16px 20px; line-height: 1.7; resize: none; }
+		.count { color: var(--soft); font-weight: 400; font-variant-numeric: tabular-nums; }
+		#genBtn { width: 100%; margin: 18px 0 12px; }
+		#step-generate .msg { text-align: center; }
+		.result { display: grid; grid-template-rows: 0fr; opacity: 0; transition: grid-template-rows 0.8s var(--spring), opacity 0.5s; }
+		.result > div { overflow: hidden; }
+		.result.open { grid-template-rows: 1fr; opacity: 1; }
+		.result-in { display: flex; align-items: center; gap: 18px; margin-top: 12px; padding-top: 16px; border-top: 1px solid var(--line); }
+		.result .player { flex: 1; }
+		.result .play-btn, .result .play-btn:hover:not(:disabled) { box-shadow: none; }
+		.result .play-btn { margin: 4px 0 4px 4px; }
+
+		/* Waveform player */
+		.player { display: flex; align-items: center; gap: 16px; }
+		.play-btn { flex: none; display: grid; place-items: center; width: 54px; height: 54px; border-radius: 50%; background: #fff1d2; color: var(--on-gold); box-shadow: 0 8px 20px rgba(0, 0, 0, 0.35); transition: transform 0.4s var(--bounce), box-shadow 0.3s; }
+		.play-btn:hover:not(:disabled) { transform: scale(1.1); box-shadow: 0 12px 26px rgba(0, 0, 0, 0.42); }
+		.play-btn:active { transform: scale(0.92); }
+		.play-btn::before { content: ""; border: solid transparent; border-width: 9px 0 9px 15px; border-left-color: currentColor; margin-left: 4px; }
+		.play-btn.playing::before { width: 14px; height: 16px; border: solid currentColor; border-width: 0 4px; margin: 0; }
+		.player-body { flex: 1; display: flex; align-items: center; gap: 14px; }
+		.player-meta { order: 1; flex: none; color: var(--soft); font-size: 15px; }
+		.player-meta span:first-child { display: none; }
+		.time { font-variant-numeric: tabular-nums; }
+		.track { flex: 1; height: 54px; border-radius: 6px; cursor: pointer; touch-action: pan-y; }
+		.track canvas { display: block; width: 100%; height: 100%; }
+
+		/* Dialogs */
+		dialog { margin: auto; width: min(400px, 100vw - 40px); border: 0; border-radius: 28px; padding: 30px; background: #2a2319; color: var(--ink); box-shadow: 0 40px 120px rgba(0, 0, 0, 0.6), inset 0 0 0 1px var(--line); overscroll-behavior: contain; }
+		dialog[open] { animation: dialog-in 0.6s var(--bounce); }
+		@keyframes dialog-in { from { opacity: 0; transform: translateY(30px) scale(0.86); } }
+		dialog::backdrop { background: rgba(12, 9, 5, 0.7); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); }
+		.dialog-text { font-size: 21px; font-weight: 600; line-height: 1.4; overflow-wrap: anywhere; }
+		.dialog-note { margin-top: 6px; color: var(--soft); font-variant-numeric: tabular-nums; }
+		.dialog-actions { display: flex; gap: 12px; margin-top: 26px; }
+		.dialog-actions .btn { flex: 1; }
+		/* While a request runs the orb itself is the loader, so this dialog is only its caption */
+		#busyDialog { margin-top: 70vh; padding: 0; background: none; box-shadow: none; text-align: center; outline: 0; }
+		#busyDialog::backdrop { background: none; backdrop-filter: none; -webkit-backdrop-filter: none; }
+		#busyDialog .dialog-text { font-size: 28px; }
+
+		@media (min-width: 961px) and (max-height: 780px) {
+			.bar { height: 68px; }
+			.step { min-height: calc(100vh - 68px); min-height: calc(100dvh - 68px); padding-top: 4px; padding-bottom: 20px; }
+			h1 { font-size: 36px; }
+			.lead { font-size: 16px; }
+			.script { margin-top: 12px; padding: 8px 28px 16px; }
+			.prompt { font-size: 23px; }
+			#step-record .orb-slot { margin: 6px 0; }
+			.btn { height: 54px; }
+			.btn.small { height: 44px; }
+			.under { margin-top: 8px; }
+			.panel { padding: 16px 28px 18px; }
+			.take { padding: 4px 0 10px; }
+			.take + .denoise-row, .take + .take { padding-top: 10px; }
+			.denoise-row { padding-bottom: 10px; }
+			.name-row { padding-top: 8px; }
+			.name-row input { height: 50px; }
+			.actions { margin: 14px 0 8px; }
+			.voices { margin-bottom: 6px; }
+			.voice { height: 46px; }
+			.panel textarea { height: 104px; padding: 12px 18px; }
+			#genBtn { margin: 12px 0 8px; }
+			.result-in { margin-top: 6px; padding-top: 10px; }
+		}
+		@media (max-width: 960px) {
+			.bar { grid-template-columns: auto 1fr; height: auto; padding: 14px 20px; gap: 12px; }
+			.bar nav { grid-row: 2; grid-column: 1 / -1; justify-self: center; }
+			.step { min-height: 0; padding: 8px 20px max(32px, env(safe-area-inset-bottom)); }
+			.split { grid-template-columns: minmax(0, 1fr); gap: 24px; max-width: 640px; }
+			.side .orb-slot { height: 170px; margin-bottom: 14px; }
+			#step-record .orb-slot { flex: none; height: 240px; }
+		}
+		@media (max-width: 600px) {
+			.status-dot:not(.err) { font-size: 0; gap: 0; }
+			/* An outage needs words, not only a red dot, so it takes the switch's place */
+			.status-dot.err { gap: 6px; font-size: 14px; }
+			.engine:has(.err) .motion-btn { display: none; }
+			.engine { gap: 10px; }
+			.motion-btn { font-size: 14px; }
+			.pick select { padding: 0 32px 0 14px; }
+			.steps button { padding: 0 13px; gap: 6px; font-size: 15px; }
+			h1 { font-size: 30px; }
+			.lead { font-size: 16px; }
+			.script, .panel { padding-left: 20px; padding-right: 20px; border-radius: 24px; }
+			.other small { display: block; }
+			.actions .btn { padding: 0 22px; }
+			.player-body { flex-direction: column; align-items: stretch; gap: 0; }
+			.track { flex: none; height: 46px; }
+			.player-meta { text-align: right; }
+			.result-in { flex-wrap: wrap; }
+			.result .player { flex-basis: 100%; }
+			.result .btn { width: 100%; }
+		}
+		@media (max-width: 389px) {
+			.brand-mark { display: none; }
+		}
+		/* The header switch holds every endless loop; feedback to user actions still moves */
+		.motion-off .aurora i, .motion-off .brand-mark i, .motion-off .status-dot::before { animation-play-state: paused; }
+		@media (prefers-reduced-motion: reduce) {
+			.motion-btn { display: none; }
+			*, *::before, *::after { animation: none !important; transition: none !important; }
+		}
+	</style>
+</head>
+<body>
+	<div class="aurora" aria-hidden="true"><i></i><i></i><i></i></div>
+	<canvas id="sparks" aria-hidden="true"></canvas>
+	<canvas id="orb" aria-hidden="true"></canvas>
+
+	<header class="bar">
+		<div class="brand"><span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span>声音克隆</div>
+		<nav aria-label="步骤">
+			<ol class="steps">
+				<li class="steps-thumb" id="stepsThumb" aria-hidden="true"></li>
+				<li><button type="button" data-step="record"><b>1</b>录音</button></li>
+				<li><button type="button" data-step="confirm" disabled><b>2</b>试听保存</button></li>
+				<li><button type="button" data-step="generate"><b>3</b>生成语音</button></li>
+			</ol>
+		</nav>
+		<div class="engine">
+			<span id="healthStatus" class="status-dot wait" role="status">连接中…</span>
+			<div class="pick">
+				<select id="engineSelect" name="style" aria-label="声音效果" autocomplete="off">
+					<option value="http://127.0.0.1:8010" data-key="natural">原声还原</option>
+					<option value="http://127.0.0.1:8011" data-key="polished">音色美化</option>
+				</select>
+			</div>
+			<button type="button" class="motion-btn" id="motionBtn">暂停动效</button>
+		</div>
+	</header>
+
+	<main>
+		<!-- Step 1: record or upload a sample -->
+		<section class="step" id="step-record" hidden>
+			<h1 tabindex="-1">先录一段您的声音</h1>
+			<p class="lead rise" style="--d:2">点「开始录音」，跟着亮起的文字读完这段话</p>
+			<div class="glass script rise" id="scriptCard" style="--d:3">
+				<div class="label">请读这段文字<button type="button" class="link" id="nextPromptBtn">换一段</button></div>
+				<p class="prompt" id="promptText"></p>
+			</div>
+			<div class="orb-slot"><div id="recordOrb"></div></div>
+			<div class="rise" style="--d:5">
+				<button type="button" class="btn" id="recordBtn">
+					<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+						<rect x="8.5" y="2.5" width="7" height="12" rx="3.5" fill="currentColor" stroke="none" />
+						<path d="M5 11.5a7 7 0 0 0 14 0M12 18.5V22" />
+					</svg>
+					<span class="stop"></span><span id="recordLabel">开始录音</span><span class="timer" id="timer">00:00</span>
+				</button>
+			</div>
+			<div class="under rise" style="--d:6">
+				<p class="other">已经录好了？<label class="upload">上传音频文件<input type="file" id="fileInput" name="audio" accept="audio/*" aria-label="上传音频文件" /></label><small>内容需与上面文字一致</small></p>
+				<p class="msg" id="recordMsg" role="status"></p>
+			</div>
+		</section>
+
+		<!-- Step 2: listen, optionally denoise, name and save -->
+		<section class="step split" id="step-confirm" hidden>
+			<div class="side">
+				<div class="orb-slot"></div>
+				<h1 tabindex="-1">听一听，满意就保存</h1>
+				<p class="lead rise" style="--d:3">保存后，就能用这个声音朗读您写的文字</p>
+			</div>
+			<div class="glass panel rise" id="takeCard" style="--d:2">
+				<div class="take">
+					<label class="take-name"><input type="radio" name="take" value="raw" id="takeRaw" checked /><span id="previewLabel">您的录音</span><em>将保存这一版</em></label>
+					<audio id="recPlayer"></audio>
+				</div>
+				<div class="denoise-row" id="denoiseRow">
+					<span>录音里有杂音？可以先处理一下</span>
+					<button type="button" class="btn plain small" id="denoiseBtn" disabled>AI 降噪</button>
+				</div>
+				<div class="take pop hidden" id="denoisedBox">
+					<div class="take-head">
+						<label class="take-name"><input type="radio" name="take" value="denoised" id="takeDenoised" /><span>降噪后的录音</span><em>将保存这一版</em></label>
+						<!-- For tuning only: remove "hidden" to rerun denoising on the same recording. -->
+						<button type="button" class="icon-btn hidden" id="redoDenoiseBtn" title="重新降噪" aria-label="重新降噪">
+							<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+								<path d="M20 12a8 8 0 1 1-2.6-5.9" /><path d="M20.5 3v4.5H16" />
+							</svg>
+						</button>
+					</div>
+					<audio id="denoisedPlayer"></audio>
+				</div>
+				<div class="name-row">
+					<label class="label" for="voiceName">给这个声音起个名字</label>
+					<input type="text" id="voiceName" name="voice_name" value="我的声音" placeholder="例如：我的声音…" autocomplete="off" spellcheck="false" aria-describedby="nameErr" />
+					<p class="field-err" id="nameErr" role="alert"></p>
+				</div>
+				<div class="actions">
+					<button type="button" class="btn plain" id="clearAudioBtn">重新录音</button>
+					<button type="button" class="btn" id="saveVoiceBtn" disabled>保存，下一步</button>
+				</div>
+				<p class="msg" id="saveMsg" role="status"></p>
+			</div>
+		</section>
+
+		<!-- Step 3: pick a saved voice, type text, generate -->
+		<section class="step split" id="step-generate" hidden>
+			<div class="side">
+				<div class="orb-slot"></div>
+				<h1 tabindex="-1">写下文字，让它开口</h1>
+				<p class="lead rise" style="--d:3">选一个声音，输入想让它说的话</p>
+			</div>
+			<div class="glass panel rise" style="--d:2">
+				<div class="label"><span id="voicesTitle">用谁的声音</span><button type="button" class="link quiet" id="delVoiceBtn" disabled>删除选中的声音</button></div>
+				<div class="voices" id="voiceList" role="radiogroup" aria-labelledby="voicesTitle"></div>
+				<div class="label"><label for="synthText">要说的话</label><span class="count" id="textCount"></span></div>
+				<textarea id="synthText" name="text" placeholder="例如：欢迎大家来到今天的活动…" autocomplete="off" aria-describedby="textErr">现在，只需对智能助手说一句话，原本一小时的人工整理，三十秒就能自动完成。</textarea>
+				<p class="field-err" id="textErr" role="alert"></p>
+				<button type="button" class="btn" id="genBtn">生成语音</button>
+				<p class="msg" id="genMsg" role="status"></p>
+				<div class="result" id="resultCard" inert>
+					<div><div class="result-in">
+						<audio id="outPlayer"></audio>
+						<button type="button" id="downloadBtn" class="btn plain small">下载</button>
+					</div></div>
+				</div>
+			</div>
+		</section>
+	</main>
+
+	<dialog id="busyDialog" closedby="none" tabindex="-1" aria-labelledby="busyText">
+		<p class="dialog-text" id="busyText"></p>
+		<p class="dialog-note">已用时 <span id="busySeconds">0</span> 秒，请稍候</p>
+	</dialog>
+
+	<dialog id="confirmDialog" aria-labelledby="confirmText">
+		<form method="dialog">
+			<p class="dialog-text" id="confirmText"></p>
+			<p class="dialog-note" id="confirmNote"></p>
+			<div class="dialog-actions">
+				<button class="btn plain small" value="cancel">取消</button>
+				<button class="btn danger small" value="ok" id="confirmOk"></button>
+			</div>
+		</form>
+	</dialog>
+
+	<script>
+		const DENOISE_API = "http://127.0.0.1:8012";
+		const PROMPTS = [
+			"今天天气不错，阳光温和，我正在录制一段清晰的中文语音样本，用来测试本地声音复刻效果。",
+			"您好，欢迎了解我们的智能化工程协作流程，从资料整理到规范核验，每一步都清晰可控。",
+			"这是一段十秒左右的普通话测试录音，语速平稳自然，吐字清楚，没有明显背景噪音。"
+		];
+		const STEPS = ["record", "confirm", "generate"];
+		// Reading pace, in characters per second, of the text that lights up while recording.
+		const READING_PACE = 4.4;
+		const MIN_TAKE_MS = 1000;
+		const MIC_SETTLE_MS = 800;
+		const REDUCED_MOTION = matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+		// The user's own switch for ambient motion, remembered between visits.
+		let motionPaused = localStorage.getItem("motion") === "paused";
+
+		let promptIdx = 0;
+		let mediaRecorder = null;
+		let stream = null;
+		let chunks = [];
+		let rawBlob = null;
+		let rawFilename = "recording.webm";
+		let rawObjectUrl = null;
+		let rawLabel = "";
+		let denoisedBlob = null;
+		let denoisedObjectUrl = null;
+		let speechDownload = null;
+		let timerId = null;
+		let startTs = 0;
+		let audioCtx = null;
+		let meterRaf = null;
+		let busyTimerId = null;
+		let voices = [];
+		let voicesToken = 0;
+		// Loudness (0-1) of whatever is being recorded or played; it drives the orb.
+		let liveLevel = 0;
+		let stepToken = 0;
+
+		const engineSelect = document.getElementById("engineSelect");
+		const healthStatus = document.getElementById("healthStatus");
+		const voiceName = document.getElementById("voiceName");
+		const promptText = document.getElementById("promptText");
+		const nextPromptBtn = document.getElementById("nextPromptBtn");
+		const scriptCard = document.getElementById("scriptCard");
+		const stepsThumb = document.getElementById("stepsThumb");
+		const recordMsg = document.getElementById("recordMsg");
+		const recordBtn = document.getElementById("recordBtn");
+		const recordLabel = document.getElementById("recordLabel");
+		const timerEl = document.getElementById("timer");
+		const fileInput = document.getElementById("fileInput");
+		const clearAudioBtn = document.getElementById("clearAudioBtn");
+		const recPlayer = document.getElementById("recPlayer");
+		const denoiseBtn = document.getElementById("denoiseBtn");
+		const denoiseRow = document.getElementById("denoiseRow");
+		const redoDenoiseBtn = document.getElementById("redoDenoiseBtn");
+		const takeCard = document.getElementById("takeCard");
+		const takeRaw = document.getElementById("takeRaw");
+		const takeDenoised = document.getElementById("takeDenoised");
+		const previewLabel = document.getElementById("previewLabel");
+		const denoisedBox = document.getElementById("denoisedBox");
+		const denoisedPlayer = document.getElementById("denoisedPlayer");
+		const saveVoiceBtn = document.getElementById("saveVoiceBtn");
+		const saveMsg = document.getElementById("saveMsg");
+		const voiceList = document.getElementById("voiceList");
+		const delVoiceBtn = document.getElementById("delVoiceBtn");
+		const synthText = document.getElementById("synthText");
+		const textCount = document.getElementById("textCount");
+		const genBtn = document.getElementById("genBtn");
+		const downloadBtn = document.getElementById("downloadBtn");
+		const genMsg = document.getElementById("genMsg");
+		const resultCard = document.getElementById("resultCard");
+		const outPlayer = document.getElementById("outPlayer");
+		const nameErr = document.getElementById("nameErr");
+		const textErr = document.getElementById("textErr");
+		const motionBtn = document.getElementById("motionBtn");
+		const busyDialog = document.getElementById("busyDialog");
+		const busyText = document.getElementById("busyText");
+		const busySeconds = document.getElementById("busySeconds");
+		const confirmDialog = document.getElementById("confirmDialog");
+		const confirmText = document.getElementById("confirmText");
+		const confirmNote = document.getElementById("confirmNote");
+		const confirmOk = document.getElementById("confirmOk");
+
+		function apiBase() {
+			return engineSelect.value;
+		}
+
+		function setMsg(el, text, kind = "") {
+			el.textContent = text;
+			el.className = kind ? `msg ${kind}` : "msg";
+		}
+
+		// Shows a problem right below the field it belongs to; an empty text clears it.
+		function setFieldError(field, el, text) {
+			el.textContent = text;
+			if (text) {
+				field.setAttribute("aria-invalid", "true");
+				field.focus();
+			} else {
+				field.removeAttribute("aria-invalid");
+			}
+		}
+
+		// Turns a failed response into an error that keeps the service's own explanation.
+		async function responseError(response) {
+			let detail = "";
+			try { detail = (await response.json()).detail; } catch (_) {
+				// A body that is not JSON carries nothing readable for the user.
+			}
+			const error = new Error(typeof detail === "string" ? detail : "");
+			error.status = response.status;
+			return error;
+		}
+
+		// Explains a failed request in plain words, with the next step to take.
+		function explainError(error, service) {
+			// Services already describe business problems in Chinese; other texts are technical.
+			if (/[\u4e00-\u9fff]/.test(error.message)) return error.message;
+			if (/too short or silent/.test(error.message)) return "录音太短或没有声音，请清楚地读满 5 到 10 秒再保存。";
+			if (error.status >= 500) return `${service}处理时出错了，请稍后再试一次。`;
+			if (error.status) return "提交的内容不符合要求，请检查后再试一次。";
+			if (error instanceof TypeError) return `连不上${service}，请确认服务已启动后再试。`;
+			return `${service}没有返回有效结果，请稍后再试一次。`;
+		}
+
+		function explainMicError(error) {
+			return {
+				NotAllowedError: "麦克风没有获得允许。请在浏览器地址栏的网站设置里允许麦克风，再点「开始录音」。",
+				NotFoundError: "没有找到麦克风，请接好麦克风后再试。",
+				NotReadableError: "麦克风正被其他程序占用，请关闭那个程序后再试。",
+			}[error.name] || "麦克风没能启动，请检查设备后再试。";
+		}
+
+		function formatTime(seconds) {
+			const total = Number.isFinite(seconds) ? Math.floor(seconds) : 0;
+			return `${String(Math.floor(total / 60)).padStart(2, "0")}:${String(total % 60).padStart(2, "0")}`;
+		}
+
+		// Splits text into one span per character so each can be animated. Punctuation stays
+		// with the character before it, otherwise a line could start with a comma.
+		function splitChars(el, text, className = "") {
+			el.replaceChildren(...Array.from(text.matchAll(/.[，。、；：！？]*/gu)).map(part => {
+				const span = document.createElement("span");
+				span.textContent = part[0];
+				span.className = className;
+				span.style.setProperty("--i", part.index);
+				return span;
+			}));
+		}
+		document.querySelectorAll("h1").forEach(title => {
+			const text = title.textContent;
+			const visual = document.createElement("span");
+			visual.setAttribute("aria-hidden", "true");
+			splitChars(visual, text, "ch");
+			title.setAttribute("aria-label", text);
+			title.replaceChildren(visual);
+		});
+
+		function showPrompt() {
+			splitChars(promptText, PROMPTS[promptIdx % PROMPTS.length]);
+			// Restarting the class replays the entrance of every character.
+			scriptCard.classList.remove("swap");
+			void scriptCard.offsetWidth;
+			scriptCard.classList.add("swap");
+		}
+		showPrompt();
+
+		function lightPrompt() {
+			const read = ((Date.now() - startTs) / 1000) * READING_PACE;
+			Array.from(promptText.children).forEach(span => span.classList.toggle("lit", Number(span.style.getPropertyValue("--i")) < read));
+		}
+
+		nextPromptBtn.addEventListener("click", () => {
+			promptIdx = (promptIdx + 1) % PROMPTS.length;
+			showPrompt();
+		});
+
+		/* ---------- Steps ---------- */
+
+		function isRecording() {
+			return Boolean(mediaRecorder) && mediaRecorder.state === "recording";
+		}
+
+		function currentStep() {
+			const step = location.hash.slice(1);
+			if (!STEPS.includes(step) || (step === "confirm" && !rawBlob)) return "record";
+			return step;
+		}
+
+		function updateSteps() {
+			const step = currentStep();
+			document.querySelectorAll("button[data-step]").forEach(btn => {
+				const target = btn.dataset.step;
+				if (target === step) btn.setAttribute("aria-current", "step");
+				else btn.removeAttribute("aria-current");
+				btn.disabled = isRecording() || (target === "confirm" && !rawBlob);
+			});
+			// The text must stay the one being read, because it is saved with the recording.
+			nextPromptBtn.disabled = isRecording();
+			const active = document.querySelector("button[aria-current]").parentElement;
+			stepsThumb.style.width = `${active.offsetWidth}px`;
+			stepsThumb.style.transform = `translateX(${active.offsetLeft}px)`;
+		}
+
+		async function renderStep() {
+			const token = ++stepToken;
+			const step = currentStep();
+			// Leaving through the browser's back button also ends the recording.
+			if (step !== "record" && isRecording()) recordBtn.click();
+			pauseOthers(null);
+			document.body.dataset.step = step;
+			updateSteps();
+			const next = document.getElementById(`step-${step}`);
+			const leaving = document.querySelector(".step:not([hidden])");
+			if (leaving === next) return;
+			if (leaving && !REDUCED_MOTION) {
+				await leaving.animate([{}, { opacity: 0, transform: "translateY(-34px) scale(0.97)" }], { duration: 240, easing: "ease-in" }).finished;
+				if (token !== stepToken) return;
+			}
+			STEPS.forEach(name => { document.getElementById(`step-${name}`).hidden = name !== step; });
+			next.classList.add("enter");
+			window.scrollTo(0, 0);
+			if (leaving) next.querySelector("h1").focus({ preventScroll: true });
+		}
+
+		// Each step has its own address, so the browser's back button works.
+		function goStep(step) {
+			if (location.hash === `#${step}`) renderStep();
+			else location.hash = step;
+		}
+
+		window.addEventListener("hashchange", renderStep);
+		window.addEventListener("resize", updateSteps);
+		document.querySelectorAll("button[data-step]").forEach(btn => btn.addEventListener("click", () => goStep(btn.dataset.step)));
+
+		document.addEventListener("keydown", e => { if (e.key === "Tab") document.body.classList.add("by-keyboard"); }, true);
+		document.addEventListener("pointerdown", () => document.body.classList.remove("by-keyboard"), true);
+
+		/* ---------- Dialogs ---------- */
+
+		// Blocks the page while a request is running so it cannot be submitted twice.
+		function openBusy(text) {
+			const startedAt = Date.now();
+			busyText.textContent = text;
+			busySeconds.textContent = "0";
+			clearInterval(busyTimerId);
+			busyTimerId = setInterval(() => {
+				busySeconds.textContent = String(Math.floor((Date.now() - startedAt) / 1000));
+			}, 500);
+			document.body.classList.add("is-busy");
+			if (!busyDialog.open) busyDialog.showModal();
+		}
+
+		function closeBusy() {
+			clearInterval(busyTimerId);
+			document.body.classList.remove("is-busy");
+			if (busyDialog.open) busyDialog.close();
+		}
+		busyDialog.addEventListener("cancel", e => e.preventDefault());
+		// Browsers let a repeated Escape through the cancel event, so stop the key itself too.
+		document.addEventListener("keydown", e => {
+			if (e.key === "Escape" && busyDialog.open) e.preventDefault();
+		}, true);
+
+		function askConfirm(text, note, okLabel) {
+			confirmText.textContent = text;
+			confirmNote.textContent = note;
+			confirmOk.textContent = okLabel;
+			confirmDialog.returnValue = "";
+			confirmDialog.showModal();
+			return new Promise(resolve => {
+				confirmDialog.addEventListener("close", () => resolve(confirmDialog.returnValue === "ok"), { once: true });
+			});
+		}
+
+		// An unsaved recording exists only in this page, so ask before dropping it.
+		async function confirmDiscard() {
+			return !rawBlob || askConfirm(`放弃${rawLabel}？`, "它还没有保存，放弃后无法恢复。", "放弃");
+		}
+		window.addEventListener("beforeunload", e => {
+			if (rawBlob || isRecording()) e.preventDefault();
+		});
+
+		function applyMotion() {
+			document.body.classList.toggle("motion-off", motionPaused);
+			motionBtn.textContent = motionPaused ? "开启动效" : "暂停动效";
+		}
+		motionBtn.addEventListener("click", () => {
+			motionPaused = !motionPaused;
+			localStorage.setItem("motion", motionPaused ? "paused" : "on");
+			applyMotion();
+		});
+		applyMotion();
+
+		/* ---------- Drawing ---------- */
+
+		// Sizes the canvas for the current screen density and returns its CSS dimensions.
+		function fitCanvas(canvas) {
+			const ratio = window.devicePixelRatio || 1;
+			const width = canvas.clientWidth;
+			const height = canvas.clientHeight;
+			const pixelW = Math.round(width * ratio);
+			const pixelH = Math.round(height * ratio);
+			if (canvas.width !== pixelW || canvas.height !== pixelH) {
+				canvas.width = pixelW;
+				canvas.height = pixelH;
+			}
+			const ctx = canvas.getContext("2d");
+			ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+			ctx.clearRect(0, 0, width, height);
+			return { ctx, width, height };
+		}
+
+		// Blends cream, gold and deep amber across a waveform.
+		function waveColor(u) {
+			const stops = [[255, 232, 184], [246, 190, 88], [230, 140, 52]];
+			const at = Math.min(1.999, Math.max(0, u * 2));
+			const from = stops[Math.floor(at)];
+			const to = stops[Math.floor(at) + 1];
+			const mix = at % 1;
+			return `rgb(${from.map((value, i) => Math.round(value + (to[i] - value) * mix)).join(",")})`;
+		}
+
+		function drawBars(canvas, levels, colorOf) {
+			const { ctx, width, height } = fitCanvas(canvas);
+			if (!width) return;
+			const step = width / levels.length;
+			const barW = Math.max(2, step * 0.56);
+			levels.forEach((level, i) => {
+				const barH = Math.min(height, Math.max(3, level * height));
+				ctx.fillStyle = colorOf(i);
+				ctx.beginPath();
+				ctx.roundRect(i * step + (step - barW) / 2, (height - barH) / 2, barW, barH, barW / 2);
+				ctx.fill();
+			});
+		}
+
+		/* ---------- Living orb ---------- */
+
+		const ORB_SPAN = 2.2; // Canvas half-width measured in orb radii.
+		const ORB_VERTEX = "attribute vec2 a; void main() { gl_Position = vec4(a, 0.0, 1.0); }";
+		const ORB_FRAGMENT = `
+			precision highp float;
+			uniform vec2 uSize;
+			uniform vec2 uLight;
+			uniform float uFlow, uLevel, uHeat, uSpin, uFlash;
+
+			float hash(vec3 p) {
+				p = fract(p * vec3(0.1031, 0.1130, 0.1370));
+				p += dot(p, p.yzx + 31.32);
+				return fract((p.x + p.y) * p.z);
+			}
+			float noise(vec3 p) {
+				vec3 i = floor(p), f = fract(p);
+				f = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+				float a = mix(mix(hash(i), hash(i + vec3(1, 0, 0)), f.x), mix(hash(i + vec3(0, 1, 0)), hash(i + vec3(1, 1, 0)), f.x), f.y);
+				float b = mix(mix(hash(i + vec3(0, 0, 1)), hash(i + vec3(1, 0, 1)), f.x), mix(hash(i + vec3(0, 1, 1)), hash(i + vec3(1, 1, 1)), f.x), f.y);
+				return mix(a, b, f.z);
+			}
+
+			void main() {
+				vec2 p = (gl_FragCoord.xy / uSize * 2.0 - 1.0) * ${ORB_SPAN.toFixed(1)};
+				float r = length(p);
+				vec2 dir = p / max(r, 0.001);
+				float t = uFlow;
+
+				// The glass stays round and only breathes; loudness lives in the waves inside.
+				float breath = sin(dir.x * 2.4 + t * 0.9) * sin(dir.y * 2.1 - t * 0.7);
+				float edge = 0.95 + 0.012 * sin(t * 1.1) + uLevel * 0.055 + breath * (0.014 + uLevel * 0.035);
+				vec2 q = p / edge;
+				float s = r / edge;
+
+				vec3 pale = mix(vec3(1.0, 0.70, 0.36), vec3(1.0, 0.46, 0.30), uHeat);
+				vec3 gold = mix(vec3(1.0, 0.43, 0.07), vec3(0.94, 0.13, 0.05), uHeat);
+				vec3 ember = mix(vec3(0.84, 0.27, 0.05), vec3(0.86, 0.17, 0.08), uHeat);
+				vec3 deep = mix(vec3(0.075, 0.034, 0.010), vec3(0.10, 0.012, 0.008), uHeat);
+
+				float px = 2.0 * ${ORB_SPAN.toFixed(1)} / uSize.x;
+				float inside = 1.0 - smoothstep(1.0 - px * 1.5, 1.0 + px * 1.5, s);
+				vec3 color = vec3(0.0);
+
+				if (s < 1.03) {
+					float z = sqrt(max(0.0, 1.0 - s * s));
+					color = mix(deep, gold * 0.42, smoothstep(0.5, -1.1, q.y + 0.22 * sin(q.x * 2.0 + t * 0.6)));
+					color += pale * 0.20 * smoothstep(0.42, 0.85, noise(vec3(q * 1.15, t * 0.28))) * z;
+					color += ember * 0.26 * smoothstep(0.45, 0.85, noise(vec3(q * 1.05 + 4.0, 9.0 - t * 0.24))) * z;
+
+					float cs = cos(uSpin), sn = sin(uSpin);
+					vec2 u = mat2(cs, -sn, sn, cs) * q;
+					for (int i = 0; i < 6; i++) {
+						float n = float(i);
+						float k = n / 5.0;
+						float tilt = 0.34 * sin(t * 0.23 + n * 0.8);
+						vec2 w = vec2(u.x * cos(tilt) + u.y * sin(tilt), u.y * cos(tilt) - u.x * sin(tilt));
+						float body = max(0.0, 1.0 - w.x * w.x);
+						float envelope = body * sqrt(body);
+						float amp = 0.15 + uLevel * 0.44;
+						float wave = sin(w.x * (2.3 + n * 0.42) + t * (1.15 + n * 0.17) + n * 1.7)
+							+ (0.18 + uLevel * 0.5) * sin(w.x * (5.6 + n * 0.8) - t * 1.9 + n * 2.3);
+						float d = abs(w.y - wave * amp * envelope);
+						vec3 tone = k < 0.5 ? mix(pale, gold, k * 2.0) : mix(gold, ember, k * 2.0 - 1.0);
+						float line = 0.0085 / (d + 0.0085);
+						float veil = exp(-d * 8.5);
+						color += tone * (line * line * 2.1 + veil * (0.24 + uLevel * 0.10)) * smoothstep(0.0, 0.35, envelope);
+					}
+
+					float rim = pow(1.0 - z, 3.2);
+					color += mix(pale, ember, 0.5 + 0.5 * dir.x) * rim * 1.5;
+					// A curved highlight hugging the upper edge reads as polished glass.
+					vec2 lamp = normalize(vec2(-0.62 + uLight.x * 0.5, 0.80 + uLight.y * 0.2));
+					float arc = exp(-pow((s - 0.83) / 0.045, 2.0)) * smoothstep(0.80, 1.0, dot(dir, lamp));
+					float glint = exp(-pow((s - 0.86) / 0.03, 2.0)) * smoothstep(0.975, 1.0, dot(dir, -lamp));
+					color += vec3(1.0, 0.95, 0.86) * (arc * 0.85 + glint * 0.5);
+					color += pale * 0.22 * smoothstep(0.55, 0.0, length((q - vec2(0.2, -0.78)) * vec2(0.8, 2.2)));
+					color += uFlash * vec3(0.8, 0.6, 0.32);
+					// Rolls bright areas off smoothly instead of clipping them to white.
+					color = 1.0 - exp(-color * 1.35);
+				}
+
+				float away = max(s - 1.0, 0.0);
+				float fade = 1.0 - smoothstep(1.25, 2.1, r);
+				float glow = (exp(-away * 8.0) * 0.42 + exp(-away * 2.6) * 0.24) * fade * (0.75 + uLevel * 0.8 + uFlash);
+				vec3 halo = mix(gold, mix(pale, ember, 0.5 + 0.5 * dir.x), 0.45) * glow;
+				float alpha = mix(clamp(glow, 0.0, 1.0) * 0.7, 1.0, inside);
+				gl_FragColor = vec4(mix(halo, color, inside), alpha);
+			}`;
+		const orbCanvas = document.getElementById("orb");
+		const sparks = document.getElementById("sparks");
+		const sparksCtx = sparks.getContext("2d");
+		const allAudio = document.querySelectorAll("audio");
+		const orb = { x: 0, y: 0, size: 0, vx: 0, vy: 0, level: 0, heat: 0, busy: 0, flash: 0, flow: 0, spin: 0, ready: false };
+		const pointer = { x: 0, y: 0, lightX: 0, lightY: 0 };
+		const particles = Array.from({ length: 170 }, () => ({
+			angle: Math.random() * Math.PI * 2,
+			far: 1.1 + Math.random() * 1.2,
+			speed: 0.4 + Math.random(),
+			radius: 0.4 + Math.random() * 0.9,
+			warm: Math.random() < 0.4,
+		}));
+		let rings = [];
+		let ringClock = 0;
+		let orbGl = null;
+		let orbUniforms = {};
+		let lastFrame = 0;
+
+		function setupOrb() {
+			const gl = orbCanvas.getContext("webgl", { alpha: true, premultipliedAlpha: true, antialias: false });
+			if (!gl) return false;
+			const program = gl.createProgram();
+			[[gl.VERTEX_SHADER, ORB_VERTEX], [gl.FRAGMENT_SHADER, ORB_FRAGMENT]].forEach(([type, source]) => {
+				const shader = gl.createShader(type);
+				gl.shaderSource(shader, source);
+				gl.compileShader(shader);
+				gl.attachShader(program, shader);
+			});
+			gl.linkProgram(program);
+			if (!gl.getProgramParameter(program, gl.LINK_STATUS)) return false;
+			gl.useProgram(program);
+			gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+			gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+			const slot = gl.getAttribLocation(program, "a");
+			gl.enableVertexAttribArray(slot);
+			gl.vertexAttribPointer(slot, 2, gl.FLOAT, false, 0, 0);
+			["uSize", "uLight", "uFlow", "uLevel", "uHeat", "uSpin", "uFlash"].forEach(name => { orbUniforms[name] = gl.getUniformLocation(program, name); });
+			orbCanvas.width = orbCanvas.height = 900;
+			gl.viewport(0, 0, 900, 900);
+			orbGl = gl;
+			return true;
+		}
+
+		// The orb travels to the slot of the visible step, or to the center while a request runs.
+		function orbTarget() {
+			if (busyDialog.open) return { x: innerWidth / 2, y: innerHeight * 0.42, size: Math.min(innerHeight * 0.42, innerWidth * 0.62, 400) };
+			const slot = document.querySelector(".step:not([hidden]) .orb-slot");
+			if (!slot) return null;
+			const box = slot.getBoundingClientRect();
+			return { x: box.left + box.width / 2, y: box.top + box.height / 2, size: Math.min(box.width, box.height, 420) * 0.84 };
+		}
+
+		function isCalm() {
+			return REDUCED_MOTION || motionPaused;
+		}
+
+		// Rings and a flash that celebrate a finished action.
+		function burst() {
+			if (isCalm()) return;
+			orb.flash = 1;
+			rings.push({ age: 0, power: 1.6 }, { age: -0.14, power: 1.3 }, { age: -0.28, power: 1 });
+		}
+
+		function drawSparks(dt, playing) {
+			const width = innerWidth;
+			const height = innerHeight;
+			if (sparks.width !== width || sparks.height !== height) {
+				sparks.width = width;
+				sparks.height = height;
+			}
+			const ctx = sparksCtx;
+			ctx.clearRect(0, 0, width, height);
+			ctx.globalCompositeOperation = "lighter";
+			const base = orb.size / 2;
+			// Sound is drawn in while recording and thrown out while playing.
+			const pull = isRecording() ? -(0.25 + orb.level * 1.1) : playing ? 0.15 + orb.level * 0.9 : 0;
+			for (const dot of particles) {
+				dot.angle += dt * dot.speed * (0.12 + orb.busy * 1.7);
+				dot.far += dt * (pull * dot.speed + orb.flash * 1.6);
+				if (dot.far < 1) dot.far = 2.35;
+				if (dot.far > 2.4) dot.far = pull > 0 || orb.flash > 0.05 ? 1 : 2.35;
+				const reach = base * (dot.far * (1 - orb.busy * 0.32) + orb.busy * 0.32);
+				const fade = Math.min(1, (dot.far - 1) * 3) * Math.min(1, (2.4 - dot.far) * 1.1);
+				ctx.globalAlpha = fade * (0.45 + orb.level * 0.5 + orb.busy * 0.3);
+				ctx.fillStyle = isRecording() ? "#ff8b6b" : dot.warm ? "#e79a3c" : "#ffe2ab";
+				ctx.beginPath();
+				ctx.arc(orb.x + Math.cos(dot.angle) * reach, orb.y + Math.sin(dot.angle) * reach, dot.radius * (1 + orb.level * 0.5), 0, Math.PI * 2);
+				ctx.fill();
+			}
+			ringClock -= dt;
+			if ((playing || isRecording()) && orb.level > 0.3 && ringClock <= 0) {
+				rings.push({ age: 0, power: orb.level });
+				ringClock = 0.42;
+			}
+			rings = rings.filter(ring => (ring.age += dt) < 1.5);
+			for (const ring of rings) {
+				if (ring.age < 0) continue;
+				const life = ring.age / 1.5;
+				ctx.globalAlpha = Math.pow(1 - life, 2.4) * 0.42 * Math.min(1.4, ring.power);
+				ctx.strokeStyle = isRecording() ? "#ff8b6b" : "#f6c874";
+				ctx.lineWidth = 1.6 * (1 - life) + 0.3;
+				ctx.beginPath();
+				ctx.arc(orb.x, orb.y, base * (1.02 + (1 - Math.pow(1 - life, 2.4)) * (0.38 + ring.power * 0.3)), 0, Math.PI * 2);
+				ctx.stroke();
+			}
+			ctx.globalAlpha = 1;
+		}
+
+		function drawOrb() {
+			const scale = (orb.size * ORB_SPAN) / 800;
+			// Stretch slightly along the direction of travel.
+			const speed = Math.min(0.09, Math.hypot(orb.vx, orb.vy) / 14000);
+			const heading = Math.atan2(orb.vy, orb.vx);
+			orbCanvas.style.transform = `translate(${orb.x}px, ${orb.y}px) rotate(${heading}rad) scale(${scale * (1 + speed)}, ${scale * (1 - speed)}) rotate(${-heading}rad) translate(-400px, -400px)`;
+			if (!orbGl) return;
+			orbGl.uniform2f(orbUniforms.uSize, 900, 900);
+			orbGl.uniform2f(orbUniforms.uLight, pointer.lightX, -pointer.lightY);
+			orbGl.uniform1f(orbUniforms.uFlow, orb.flow);
+			orbGl.uniform1f(orbUniforms.uLevel, orb.level);
+			orbGl.uniform1f(orbUniforms.uHeat, orb.heat);
+			orbGl.uniform1f(orbUniforms.uSpin, orb.spin);
+			orbGl.uniform1f(orbUniforms.uFlash, orb.flash);
+			orbGl.drawArrays(orbGl.TRIANGLES, 0, 3);
+		}
+
+		function animateOrb(now) {
+			const dt = Math.min(0.05, (now - lastFrame) / 1000 || 0.016);
+			lastFrame = now;
+			const target = orbTarget();
+			if (target) {
+				if (!orb.ready || REDUCED_MOTION) {
+					Object.assign(orb, target, { vx: 0, vy: 0 });
+					if (!orb.ready && !REDUCED_MOTION) orb.size = 0;
+					orb.ready = true;
+				}
+				// A lightly damped spring gives the flight a small overshoot.
+				orb.vx += ((target.x - orb.x) * 70 - orb.vx * 13) * dt;
+				orb.vy += ((target.y - orb.y) * 70 - orb.vy * 13) * dt;
+				orb.x += orb.vx * dt;
+				orb.y += orb.vy * dt;
+				orb.size += (target.size - orb.size) * (1 - Math.exp(-dt * 5));
+			}
+			const playing = Array.from(allAudio).some(el => !el.paused);
+			const calm = isCalm();
+			const wanted = calm ? 0 : busyDialog.open ? 0.3 + Math.sin(now / 260) * 0.16 : liveLevel;
+			const ease = (from, to, rate) => from + (to - from) * (1 - Math.exp(-dt * rate));
+			orb.level = ease(orb.level, wanted, wanted > orb.level ? 16 : 7);
+			orb.heat = ease(orb.heat, isRecording() ? 1 : 0, 3.5);
+			orb.busy = ease(orb.busy, busyDialog.open && !calm ? 1 : 0, 4);
+			orb.flash = ease(orb.flash, 0, 3);
+			// Waves tumble while a request runs, then settle level again.
+			orb.spin += dt * orb.busy * 2.2;
+			if (!busyDialog.open) orb.spin = ease(orb.spin, Math.round(orb.spin / Math.PI) * Math.PI, 4);
+			if (!calm) {
+				orb.flow += dt * (0.75 + orb.level * 1.6 + orb.busy * 1.2);
+				pointer.lightX = ease(pointer.lightX, pointer.x, 5);
+				pointer.lightY = ease(pointer.lightY, pointer.y, 5);
+			}
+			drawOrb();
+			if (calm) sparksCtx.clearRect(0, 0, sparks.width, sparks.height);
+			else drawSparks(dt, playing);
+			if (isRecording()) lightPrompt();
+			requestAnimationFrame(animateOrb);
+		}
+
+		window.addEventListener("pointermove", e => {
+			pointer.x = (e.clientX / innerWidth) * 2 - 1;
+			pointer.y = (e.clientY / innerHeight) * 2 - 1;
+			document.querySelectorAll(".step:not([hidden]) .glass").forEach(card => {
+				const box = card.getBoundingClientRect();
+				card.style.setProperty("--mx", `${e.clientX - box.left}px`);
+				card.style.setProperty("--my", `${e.clientY - box.top}px`);
+			});
+		});
+
+		/* ---------- Players ---------- */
+
+		function pauseOthers(current) {
+			document.querySelectorAll("audio").forEach(other => { if (other !== current) other.pause(); });
+		}
+
+		// Adds a waveform player UI after an <audio> element and keeps it in sync with it.
+		function attachPlayer(audio, name, barCount) {
+			const flat = new Array(barCount).fill(0);
+			let peaks = flat;
+			let decodedSeconds = 0;
+			let loadToken = 0;
+			let raf = null;
+			let envelope = [];
+			let grownAt = 0;
+
+			const make = (tag, className) => {
+				const el = document.createElement(tag);
+				el.className = className;
+				return el;
+			};
+			const root = make("div", "player");
+			const playBtn = make("button", "play-btn");
+			playBtn.type = "button";
+			const body = make("div", "player-body");
+			const meta = make("div", "player-meta");
+			const title = make("span", "");
+			title.textContent = name;
+			const time = make("span", "time");
+			meta.append(title, time);
+			const track = make("div", "track");
+			track.tabIndex = 0;
+			track.setAttribute("role", "slider");
+			track.setAttribute("aria-label", "播放进度");
+			track.setAttribute("aria-valuemin", "0");
+			const canvas = document.createElement("canvas");
+			track.appendChild(canvas);
+			body.append(meta, track);
+			root.append(playBtn, body);
+			audio.after(root);
+
+			const hasSource = () => audio.hasAttribute("src");
+			// Browser recordings can report an infinite duration, so prefer the decoded one.
+			const duration = () => decodedSeconds || (Number.isFinite(audio.duration) ? audio.duration : 0);
+
+			function render() {
+				const total = duration();
+				const progress = total ? Math.min(1, audio.currentTime / total) : 0;
+				const playing = hasSource() && !audio.paused && !audio.ended;
+				const head = progress * barCount;
+				const sinceLoad = REDUCED_MOTION ? 9999 : performance.now() - grownAt;
+				// Bars grow in one after another, then bounce as the playhead passes them.
+				const shown = peaks.map((peak, i) => {
+					const t = Math.min(1, Math.max(0, (sinceLoad - i * 9) / 520));
+					const grow = 1 + 2.4 * Math.pow(t - 1, 3) + 1.4 * Math.pow(t - 1, 2);
+					const near = playing && !isCalm() ? Math.exp(-Math.pow((i - head) / 2.2, 2)) * liveLevel * 0.55 : 0;
+					return Math.max(0, peak * 0.86 * grow + near);
+				});
+				drawBars(canvas, shown, i => (i + 0.5 <= head ? waveColor(i / barCount) : "rgba(255, 240, 212, 0.34)"));
+				time.textContent = total ? `${formatTime(audio.currentTime)} / ${formatTime(Math.round(total))}` : "";
+				playBtn.disabled = !hasSource();
+				playBtn.classList.toggle("playing", playing);
+				playBtn.setAttribute("aria-label", `${playing ? "暂停" : "播放"}${title.textContent}`);
+				track.setAttribute("aria-disabled", String(!total));
+				track.setAttribute("aria-valuemax", String(Math.round(total)));
+				track.setAttribute("aria-valuenow", String(Math.round(audio.currentTime)));
+				track.setAttribute("aria-valuetext", time.textContent);
+			}
+
+			function tick() {
+				render();
+				if (audio.paused || audio.ended) {
+					raf = null;
+					liveLevel = 0;
+					return;
+				}
+				liveLevel = envelope[Math.floor(audio.currentTime * 30)] || 0;
+				raf = requestAnimationFrame(tick);
+			}
+
+			async function loadPeaks() {
+				const token = ++loadToken;
+				peaks = flat;
+				envelope = [];
+				decodedSeconds = 0;
+				render();
+				if (!hasSource()) return;
+				try {
+					const bytes = await (await fetch(audio.src)).arrayBuffer();
+					const buffer = await new OfflineAudioContext(1, 1, 44100).decodeAudioData(bytes);
+					if (token !== loadToken) return;
+					const data = buffer.getChannelData(0);
+					const size = Math.max(1, Math.floor(data.length / barCount));
+					const levels = flat.map((_, i) => {
+						let peak = 0;
+						for (let j = i * size; j < Math.min(data.length, (i + 1) * size); j++) peak = Math.max(peak, Math.abs(data[j]));
+						return peak;
+					});
+					const loudest = Math.max(...levels) || 1;
+					peaks = levels.map(level => level / loudest);
+					decodedSeconds = buffer.duration;
+					// Thirty loudness values per second let the orb follow each syllable.
+					const slice = Math.floor(buffer.sampleRate / 30);
+					envelope = Array.from({ length: Math.ceil(data.length / slice) }, (_, i) => {
+						let sum = 0;
+						const end = Math.min(data.length, (i + 1) * slice);
+						for (let j = i * slice; j < end; j++) sum += data[j] * data[j];
+						return Math.sqrt(sum / slice);
+					});
+					const strongest = Math.max(...envelope) || 1;
+					envelope = envelope.map(value => value / strongest);
+					grownAt = performance.now();
+					const grow = () => {
+						if (token !== loadToken || performance.now() - grownAt > 1400) return;
+						if (!raf) render();
+						requestAnimationFrame(grow);
+					};
+					grow();
+				} catch (_) {
+					// Playback still works without a waveform, so keep the flat bars.
+				}
+				if (token === loadToken) render();
+			}
+
+			function seek(seconds) {
+				const total = duration();
+				if (!total) return;
+				audio.currentTime = Math.min(total, Math.max(0, seconds));
+				render();
+			}
+
+			function seekToPointer(e) {
+				const box = track.getBoundingClientRect();
+				seek(((e.clientX - box.left) / box.width) * duration());
+			}
+
+			playBtn.addEventListener("click", () => {
+				if (audio.paused || audio.ended) audio.play().catch(() => {});
+				else audio.pause();
+			});
+			track.addEventListener("pointerdown", e => {
+				track.setPointerCapture(e.pointerId);
+				seekToPointer(e);
+			});
+			track.addEventListener("pointermove", e => {
+				if (track.hasPointerCapture(e.pointerId)) seekToPointer(e);
+			});
+			track.addEventListener("keydown", e => {
+				const offset = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
+				if (!offset) return;
+				e.preventDefault();
+				seek(audio.currentTime + offset);
+			});
+			audio.addEventListener("play", () => {
+				pauseOthers(audio);
+				if (!raf) tick();
+			});
+			["pause", "ended", "seeked", "loadedmetadata"].forEach(type => audio.addEventListener(type, render));
+			["loadstart", "emptied"].forEach(type => audio.addEventListener(type, loadPeaks));
+			const resizeObserver = new ResizeObserver(render);
+			resizeObserver.observe(track);
+			render();
+		}
+		attachPlayer(recPlayer, "您的录音", 72);
+		attachPlayer(denoisedPlayer, "降噪后的录音", 72);
+		attachPlayer(outPlayer, "生成的语音", 64);
+
+		/* ---------- Recording ---------- */
+
+		function stopMeter() {
+			if (meterRaf) cancelAnimationFrame(meterRaf);
+			meterRaf = null;
+			liveLevel = 0;
+			if (audioCtx) {
+				audioCtx.close().catch(() => {});
+				audioCtx = null;
+			}
+		}
+
+		function startMeter(mediaStream) {
+			const AudioCtx = window.AudioContext || window.webkitAudioContext;
+			if (!AudioCtx) return;
+			audioCtx = new AudioCtx();
+			const source = audioCtx.createMediaStreamSource(mediaStream);
+			const analyser = audioCtx.createAnalyser();
+			analyser.fftSize = 256;
+			source.connect(analyser);
+			const samples = new Uint8Array(analyser.fftSize);
+
+			const measure = () => {
+				analyser.getByteTimeDomainData(samples);
+				let sumSq = 0;
+				for (let i = 0; i < samples.length; i++) {
+					const norm = (samples[i] - 128) / 128;
+					sumSq += norm * norm;
+				}
+				liveLevel = Math.min(1, Math.sqrt(sumSq / samples.length) * 5);
+				meterRaf = requestAnimationFrame(measure);
+			};
+			measure();
+		}
+
+		function clearDenoisedAudio() {
+			if (denoisedObjectUrl) {
+				URL.revokeObjectURL(denoisedObjectUrl);
+				denoisedObjectUrl = null;
+			}
+			denoisedBlob = null;
+			denoisedPlayer.removeAttribute("src");
+			denoisedPlayer.load();
+			denoisedBox.classList.add("hidden");
+			denoiseRow.classList.remove("hidden");
+			takeCard.classList.remove("has-denoised");
+			takeRaw.checked = true;
+		}
+
+		function clearPendingAudio() {
+			clearDenoisedAudio();
+			if (rawObjectUrl) {
+				URL.revokeObjectURL(rawObjectUrl);
+				rawObjectUrl = null;
+			}
+			rawBlob = null;
+			rawFilename = "recording.webm";
+			fileInput.value = "";
+			recPlayer.removeAttribute("src");
+			recPlayer.load();
+			denoiseBtn.disabled = true;
+			saveVoiceBtn.disabled = true;
+			timerEl.textContent = "00:00";
+			setMsg(saveMsg, "");
+			updateSteps();
+		}
+
+		function setRawAudio(blob, filename, fromFile = false) {
+			clearDenoisedAudio();
+			if (rawObjectUrl) URL.revokeObjectURL(rawObjectUrl);
+			rawBlob = blob;
+			rawFilename = filename;
+			rawObjectUrl = URL.createObjectURL(blob);
+			recPlayer.src = rawObjectUrl;
+			rawLabel = fromFile ? `上传的「${filename}」` : `刚才录的 ${Math.round((Date.now() - startTs) / 1000)} 秒录音`;
+			previewLabel.textContent = fromFile ? filename : "您的录音";
+			denoiseBtn.disabled = false;
+			saveVoiceBtn.disabled = false;
+			setMsg(recordMsg, "");
+			setMsg(saveMsg, "");
+			goStep("confirm");
+		}
+
+		function setDenoisedAudio(blob) {
+			if (denoisedObjectUrl) URL.revokeObjectURL(denoisedObjectUrl);
+			denoisedBlob = blob;
+			denoisedObjectUrl = URL.createObjectURL(blob);
+			denoisedPlayer.src = denoisedObjectUrl;
+			denoiseRow.classList.add("hidden");
+			denoisedBox.classList.remove("hidden");
+			takeCard.classList.add("has-denoised");
+			takeDenoised.checked = true;
+			denoisedPlayer.play().catch(() => {});
+			burst();
+			setMsg(saveMsg, "降噪完成。两版都可以听，选中的那一版会被保存。", "ok");
+		}
+
+		clearAudioBtn.addEventListener("click", async () => {
+			if (!(await confirmDiscard())) return;
+			clearPendingAudio();
+			goStep("record");
+		});
+
+		// Always starts from the original recording, so repeating it never stacks the effect.
+		async function runDenoise() {
+			if (!rawBlob) return setMsg(saveMsg, "请先录音或选择本地音频。", "err");
+
+			recPlayer.pause();
+			denoisedPlayer.pause();
+			denoiseBtn.disabled = true;
+			saveVoiceBtn.disabled = true;
+			setMsg(saveMsg, "");
+			openBusy("正在降噪…");
+			try {
+				const form = new FormData();
+				form.append("audio", rawBlob, rawFilename);
+				const r = await fetch(`${DENOISE_API}/api/v1/denoise/audio`, { method: "POST", body: form });
+				if (!r.ok) throw await responseError(r);
+				const cleanBlob = await r.blob();
+				closeBusy();
+				setDenoisedAudio(cleanBlob);
+			} catch (err) {
+				setMsg(saveMsg, `降噪没有成功：${explainError(err, "降噪服务")}`, "err");
+			} finally {
+				closeBusy();
+				denoiseBtn.disabled = !rawBlob;
+				saveVoiceBtn.disabled = !rawBlob;
+			}
+		}
+		denoiseBtn.addEventListener("click", runDenoise);
+		redoDenoiseBtn.addEventListener("click", runDenoise);
+
+		recordBtn.addEventListener("click", async () => {
+			if (isRecording()) {
+				clearInterval(timerId);
+				recordLabel.textContent = "开始录音";
+				document.body.classList.remove("is-recording");
+				promptText.querySelectorAll(".lit").forEach(span => span.classList.remove("lit"));
+				mediaRecorder.stop();
+				return;
+			}
+			if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+				setMsg(recordMsg, "请通过 http://127.0.0.1:8010/ 打开页面才能使用麦克风。", "err");
+				return;
+			}
+			if (!(await confirmDiscard())) return;
+			if (rawBlob) clearPendingAudio();
+			// Prevents a second recorder from starting while the microphone is still opening.
+			recordBtn.disabled = true;
+			setMsg(recordMsg, "");
+			try {
+				// The browser's own cleanup would process the voice twice and make it sound hollow.
+				stream = await navigator.mediaDevices.getUserMedia({
+					audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: true },
+				});
+				// A microphone gives a short burst of electrical noise right after it opens.
+				setMsg(recordMsg, "正在准备麦克风，请稍等再开口…");
+				await new Promise(resolve => setTimeout(resolve, MIC_SETTLE_MS));
+				if (currentStep() !== "record") {
+					// The user moved on while the microphone was getting ready.
+					stream.getTracks().forEach(track => track.stop());
+					stream = null;
+					setMsg(recordMsg, "");
+					return;
+				}
+				const mime = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4"].find(
+					t => window.MediaRecorder && MediaRecorder.isTypeSupported(t)
+				) || "";
+				mediaRecorder = mime ? new MediaRecorder(stream, { mimeType: mime }) : new MediaRecorder(stream);
+				chunks = [];
+				mediaRecorder.ondataavailable = e => { if (e.data && e.data.size) chunks.push(e.data); };
+				mediaRecorder.onstop = () => {
+					stopMeter();
+					if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; }
+					// Such a short take is an accidental tap, not a sample worth keeping.
+					if (Date.now() - startTs < MIN_TAKE_MS) {
+						updateSteps();
+						setMsg(recordMsg, "录音太短，没有保留。请读完整段文字再停止。", "err");
+						return;
+					}
+					const type = mediaRecorder.mimeType || "audio/webm";
+					setRawAudio(new Blob(chunks, { type }), type.includes("mp4") ? "rec.m4a" : "rec.webm", false);
+				};
+				mediaRecorder.start();
+				startMeter(stream);
+				startTs = Date.now();
+				timerEl.textContent = "00:00";
+				timerId = setInterval(() => {
+					timerEl.textContent = formatTime((Date.now() - startTs) / 1000);
+				}, 200);
+				recordLabel.textContent = "停止录音";
+				document.body.classList.add("is-recording");
+				updateSteps();
+				setMsg(recordMsg, "读完后点「停止录音」");
+			} catch (err) {
+				setMsg(recordMsg, explainMicError(err), "err");
+			} finally {
+				recordBtn.disabled = false;
+			}
+		});
+
+		document.getElementById("recordOrb").addEventListener("click", () => { if (!recordBtn.disabled) recordBtn.click(); });
+
+		fileInput.addEventListener("change", async () => {
+			const f = fileInput.files && fileInput.files[0];
+			if (!f) return;
+			if (await confirmDiscard()) setRawAudio(f, f.name, true);
+			// Lets the same file be chosen again later.
+			fileInput.value = "";
+		});
+
+		voiceName.addEventListener("input", () => setFieldError(voiceName, nameErr, ""));
+
+		saveVoiceBtn.addEventListener("click", async () => {
+			const name = voiceName.value.trim();
+			const useDenoised = Boolean(denoisedBlob) && takeDenoised.checked;
+			const targetBlob = useDenoised ? denoisedBlob : rawBlob;
+			const targetFilename = useDenoised ? "denoised.wav" : rawFilename;
+			if (!name) return setFieldError(voiceName, nameErr, "请先给声音起个名字，方便以后找到它。");
+			if (!targetBlob) return setMsg(saveMsg, "请先录音或选择本地音频。", "err");
+			// The service overwrites a voice saved under the same name.
+			if (voices.some(v => v.display_name === name)
+				&& !(await askConfirm(`已经有一个「${name}」`, "继续保存会替换原来的声音。", "替换"))) return;
+
+			pauseOthers(null);
+			saveVoiceBtn.disabled = true;
+			setMsg(saveMsg, "");
+			openBusy("正在保存声音…");
+			try {
+				const form = new FormData();
+				form.append("name", name);
+				form.append("ref_text", promptText.textContent.trim());
+				form.append("ref_audio", targetBlob, targetFilename);
+
+				const r = await fetch(`${apiBase()}/api/v1/voices`, { method: "POST", body: form });
+				if (!r.ok) throw await responseError(r);
+				const d = await r.json();
+				await loadVoices(d.voice_id);
+				await checkHealth();
+				clearPendingAudio();
+				setMsg(genMsg, `「${d.display_name}」已保存，现在可以用它说话了`, "ok");
+				closeBusy();
+				burst();
+				goStep("generate");
+			} catch (err) {
+				setMsg(saveMsg, `没有保存成功：${explainError(err, "语音服务")}`, "err");
+			} finally {
+				closeBusy();
+				saveVoiceBtn.disabled = !rawBlob;
+			}
+		});
+
+		/* ---------- Voices and synthesis ---------- */
+
+		function selectedVoice() {
+			const checked = voiceList.querySelector("input:checked");
+			return checked ? voices.find(v => v.voice_id === checked.value) : undefined;
+		}
+
+		function updateControls() {
+			const voice = selectedVoice();
+			const text = synthText.value.trim();
+			delVoiceBtn.disabled = !voice;
+			textCount.textContent = `${text.length} 字`;
+		}
+		synthText.addEventListener("input", () => {
+			setFieldError(synthText, textErr, "");
+			updateControls();
+		});
+		voiceList.addEventListener("change", updateControls);
+
+		delVoiceBtn.addEventListener("click", async () => {
+			const voice = selectedVoice();
+			if (!voice) return;
+			if (!(await askConfirm(`删除「${voice.display_name}」？`, "删除后无法恢复。", "删除"))) return;
+			try {
+				const r = await fetch(`${apiBase()}/api/v1/voices/${encodeURIComponent(voice.voice_id)}`, { method: "DELETE" });
+				if (!r.ok) throw await responseError(r);
+				await loadVoices();
+				await checkHealth();
+			} catch (err) {
+				setMsg(genMsg, `没有删除成功：${explainError(err, "语音服务")}`, "err");
+			}
+		});
+
+		genBtn.addEventListener("click", async () => {
+			const voice = selectedVoice();
+			const text = synthText.value.trim();
+			if (!voice) {
+				const option = voiceList.querySelector("input, button");
+				if (option) option.focus();
+				return setMsg(genMsg, option ? "还没有可用的声音，请先录一个。" : "语音服务未启动，请换一种声音效果，或启动服务后再试。", "err");
+			}
+			if (!text) return setFieldError(synthText, textErr, "请先写下想让它说的话。");
+
+			const base = apiBase();
+			const voiceEffect = engineSelect.selectedOptions[0].textContent.trim();
+			genBtn.disabled = true;
+			pauseOthers(null);
+			setMsg(genMsg, "");
+			openBusy("正在生成语音…");
+			try {
+				const r = await fetch(`${base}/api/v1/tts/synthesize`, {
+					method: "POST",
+					headers: { "Content-Type": "application/json" },
+					body: JSON.stringify({ voice_id: voice.voice_id, text }),
+				});
+				if (!r.ok) throw await responseError(r);
+				const d = await r.json();
+				closeBusy();
+				const url = `${base}${d.audio_url}`;
+				const timestamp = d.audio_url.match(/_(\d{8}_\d{6}_\d{6})\.wav$/)?.[1] ?? Date.now();
+				speechDownload = { url, filename: `${voiceEffect}_${timestamp}.wav` };
+				outPlayer.src = `${url}?t=${Date.now()}`;
+				resultCard.inert = false;
+				resultCard.classList.add("open");
+				burst();
+				if (innerWidth <= 960) setTimeout(() => resultCard.scrollIntoView({ block: "end", behavior: "smooth" }), 500);
+				outPlayer.play().catch(() => {});
+				setMsg(genMsg, `生成好了，正在用「${voice.display_name}」播放`, "ok");
+			} catch (err) {
+				setMsg(genMsg, `没有生成成功：${explainError(err, "语音服务")}`, "err");
+			} finally {
+				closeBusy();
+				genBtn.disabled = false;
+				updateControls();
+			}
+		});
+
+		downloadBtn.addEventListener("click", async () => {
+			if (!speechDownload) return;
+			const { url, filename } = speechDownload;
+			downloadBtn.disabled = true;
+			try {
+				const response = await fetch(url);
+				if (!response.ok) throw await responseError(response);
+				const objectUrl = URL.createObjectURL(await response.blob());
+				const link = document.createElement("a");
+				link.href = objectUrl;
+				link.download = filename;
+				link.click();
+				setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+			} catch (err) {
+				setMsg(genMsg, `没有下载成功：${explainError(err, "语音服务")}`, "err");
+			} finally {
+				downloadBtn.disabled = false;
+			}
+		});
+
+		function addVoiceTile() {
+			const tile = document.createElement("button");
+			tile.type = "button";
+			tile.className = "voice add";
+			tile.textContent = "+ 录一个新声音";
+			tile.addEventListener("click", async () => {
+				if (!(await confirmDiscard())) return;
+				clearPendingAudio();
+				goStep("record");
+			});
+			return tile;
+		}
+
+		function showVoicesNote(text) {
+			const note = document.createElement("p");
+			note.className = "voices-note";
+			note.textContent = text;
+			voiceList.replaceChildren(note);
+		}
+
+		function voiceTile(voice, index, checked) {
+			const tile = document.createElement("label");
+			tile.className = "voice";
+			tile.style.setProperty("--i", index);
+			const radio = document.createElement("input");
+			radio.type = "radio";
+			radio.name = "voice";
+			radio.value = voice.voice_id;
+			radio.checked = checked;
+			const name = document.createElement("span");
+			name.textContent = voice.display_name || voice.voice_id;
+			tile.append(radio, name);
+			return tile;
+		}
+
+		async function loadVoices(selectId = "") {
+			const token = ++voicesToken;
+			try {
+				const r = await fetch(`${apiBase()}/api/v1/voices`);
+				const list = await r.json();
+				if (token !== voicesToken) return;
+				voices = Array.isArray(list) ? list : [];
+				if (voices.length === 0) {
+					showVoicesNote("还没有声音");
+					voiceList.append(addVoiceTile());
+				} else {
+					const activeId = voices.some(v => v.voice_id === selectId) ? selectId : voices[0].voice_id;
+					voiceList.replaceChildren(...voices.map((v, i) => voiceTile(v, i, v.voice_id === activeId)), addVoiceTile());
+				}
+			} catch (_) {
+				if (token !== voicesToken) return;
+				voices = [];
+				showVoicesNote("语音服务未启动，请换一种声音效果，或启动服务");
+			}
+			updateControls();
+		}
+
+		async function checkHealth() {
+			const base = apiBase();
+			let online = false;
+			try {
+				online = (await fetch(`${base}/health`)).ok;
+			} catch (_) {
+				// An unreachable service is reported as offline below.
+			}
+			if (base !== apiBase()) return;
+			healthStatus.textContent = online ? "在线" : "服务未启动";
+			healthStatus.className = online ? "status-dot" : "status-dot err";
+		}
+
+		// The voice style is part of the address, so a refresh or shared link keeps it.
+		const savedEngine = engineSelect.querySelector(`[data-key="${CSS.escape(new URLSearchParams(location.search).get("style") || "")}"]`);
+		if (savedEngine) engineSelect.value = savedEngine.value;
+
+		engineSelect.addEventListener("change", () => {
+			history.replaceState(null, "", `?style=${engineSelect.selectedOptions[0].dataset.key}${location.hash}`);
+			setMsg(genMsg, "");
+			checkHealth();
+			loadVoices();
+		});
+
+		setupOrb();
+		requestAnimationFrame(animateOrb);
+		renderStep();
+		updateControls();
+		checkHealth();
+		loadVoices();
+	</script>
+</body>
+</html>
