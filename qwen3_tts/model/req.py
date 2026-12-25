@@ -1,0 +1,35 @@
+from __future__ import annotations
+
+from pydantic import BaseModel, Field
+
+
+class RegisterVoiceReq(BaseModel):
+	"""Request payload for registering a persisted Qwen3-TTS speaker profile from a local audio file."""
+
+	# Unique voice profile identifier or user-facing display name.
+	voice_id: str = Field(..., min_length=1, max_length=64)
+	# Optional human-readable display label for the voice profile.
+	display_name: str | None = Field(default=None, max_length=64)
+	# Path to a clean 3-15s reference audio clip.
+	ref_audio: str = Field(..., min_length=1)
+	# Exact transcript spoken inside ref_audio for ICL voice cloning alignment.
+	ref_text: str = Field(default="")
+
+
+class SynthesizeReq(BaseModel):
+	"""Request payload for synthesizing speech with a persisted voice_id or ad-hoc reference audio."""
+
+	# Target text content to synthesize into speech.
+	text: str = Field(..., min_length=1)
+	# Persisted voice profile ID created via /api/v1/voices or register_voice.sh.
+	voice_id: str | None = Field(default=None)
+	# Optional ad-hoc reference audio path when not using a persisted voice_id.
+	ref_audio: str | None = Field(default=None)
+	# Optional exact transcript for ad-hoc ref_audio.
+	ref_text: str | None = Field(default=None)
+	# Optional language code ('auto', 'chinese', 'english', etc.).
+	lang_code: str | None = Field(default=None)
+	# Optional output filename stem (without .wav extension).
+	output_name: str | None = Field(default=None)
+	# Optional explicit destination WAV file path (primarily for CLI / shell automation).
+	output_path: str | None = Field(default=None)
