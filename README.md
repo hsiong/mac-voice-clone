@@ -1,0 +1,121 @@
+# Mac Voice Clone
+
+English | [简体中文](docs/zh-CN/README-cn.md)
+
+Record a short sample of your voice on an Apple silicon Mac, then have that voice read any text you type. Recording, noise reduction and speech generation all run on your own machine.
+
+[![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-blue)](LICENSE)
+![Platform: Apple silicon Mac](https://img.shields.io/badge/platform-Apple%20silicon%20Mac-lightgrey)
+![Python 3.12](https://img.shields.io/badge/python-3.12-blue)
+
+[Quick start](#quick-start) · [Command line](#command-line) · [Configuration and API](docs/reference.md)
+
+![The speech page: two demo voices to choose from, a text box, and a button that generates speech](docs/images/readme/generate.png)
+
+*Pick a saved voice, type the text, and generate speech. The voice names shown are demo data. The web page is in Chinese.*
+
+## Highlights
+
+- **Local processing.** Your recordings are handled by services on `127.0.0.1`. The network is only needed to install dependencies and download the models.
+- **Three steps in the browser.** Record or upload a sample, listen and save it, then generate speech.
+- **Noise reduction you can compare.** Reduce background noise and soften coughs and breaths, then choose between the original and the cleaned version.
+- **Two voice styles.** Switch between "原声还原" (closer to the original recording) and "音色美化" (a more polished tone).
+- **Save once, reuse later.** Both styles share the same saved voices.
+- **Scriptable.** Noise reduction, saving voices and generating speech also work from the command line and over HTTP.
+
+## Quick start
+
+You need an Apple silicon Mac, Python 3.12, [uv](https://docs.astral.sh/uv/) and [ffmpeg](https://ffmpeg.org/). The models take about 4.3 GB of disk space, plus the Python dependencies.
+
+**1. Install.** Each service gets its own Python environment, so nothing is installed globally.
+
+```bash
+git clone <repository-url>
+cd mac-voice-clone
+
+for name in cosyvoice qwen3_tts audio_denoise; do
+  uv venv --python 3.12 "$name/.venv"
+  uv pip install --python "$name/.venv/bin/python" -r "$name/requirements.txt"
+done
+```
+
+**2. Start the services.**
+
+```bash
+sh scripts/restart_all.sh
+```
+
+**3. Open <http://127.0.0.1:8010/>** and follow the page. Each model is downloaded from ModelScope the first time it is used, so the first run takes longer.
+
+![The recording page: a short passage to read aloud and a button that starts recording](docs/images/readme/record.png)
+
+*Step 1: read the passage aloud, or upload a recording of the same text.*
+
+To stop everything, run `sh scripts/stop_all.sh`.
+
+## Command line
+
+Run these from the repository root. A clear sample of 5 to 10 seconds works well.
+
+```bash
+# 1. Reduce noise (optional)
+sh audio_denoise/scripts/denoise.sh sample.wav clean.wav
+
+# 2. Save the voice, with the exact words spoken in the sample
+sh cosyvoice/scripts/register_voice.sh my_voice clean.wav "The words spoken in the sample"
+
+# 3. Generate speech
+sh cosyvoice/scripts/synthesize.sh my_voice "The text to read aloud" result.wav
+```
+
+Saving again under the same name replaces the earlier voice. These commands use the "原声还原" style; for "音色美化", replace `cosyvoice/` with `qwen3_tts/`.
+
+## How it works
+
+```mermaid
+flowchart LR
+  A[Recording or upload] --> B["Noise reduction (optional)<br/>port 8012"]
+  A --> C[Saved voice]
+  B --> C
+  C --> D["原声还原<br/>port 8010"]
+  C --> E["音色美化<br/>port 8011"]
+  D --> F[WAV file]
+  E --> F
+```
+
+| Directory | Role | Model |
+| --- | --- | --- |
+| `cosyvoice/` | Web page and the "原声还原" style | CosyVoice 3 (0.5B, 8-bit) |
+| `qwen3_tts/` | The "音色美化" style | Qwen3-TTS (0.6B, 8-bit) |
+| `audio_denoise/` | Noise reduction | MossFormer2 (48 kHz) |
+| `scripts/` | Start and stop all services | |
+| `output/` | Saved voices, generated audio and logs; ignored by Git | |
+
+Ports, models, storage locations and HTTP endpoints are listed in [Configuration and API](docs/reference.md).
+
+## Troubleshooting
+
+- **A service does not start.** Check its log in `output/logs/`. If a port is in use, close the program that is using it.
+- **The first run is slow.** A model is probably downloading. Progress is written to `output/logs/`.
+- **The microphone is unavailable.** Open the page at <http://127.0.0.1:8010/> rather than opening the HTML file directly, and allow microphone access in the browser.
+
+## Responsible use and limits
+
+- Only clone your own voice, or a voice whose owner has agreed to it.
+- Do not use generated speech to impersonate or mislead anyone. Label it as synthetic where local rules require it.
+- `output/` contains real voices. Do not commit or publish it.
+- The services have no login. Keep them on `127.0.0.1` and do not expose them to the internet.
+
+## Development
+
+The tests load the real models, so finish the installation first:
+
+```bash
+cosyvoice/.venv/bin/python cosyvoice/test/test_cosyvoice.py
+qwen3_tts/.venv/bin/python qwen3_tts/test/test_qwen3_tts.py
+audio_denoise/.venv/bin/python audio_denoise/test/test_denoise.py
+```
+
+## License
+
+The code is licensed under [GPL-3.0](LICENSE). Models and third-party packages are not included in this repository and keep their own licenses.
