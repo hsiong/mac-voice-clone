@@ -1,0 +1,121 @@
+# Mac Voice Clone
+
+[English](../../README.md) | 简体中文
+
+在 Apple 芯片的 Mac 上录一小段自己的声音，就能用它朗读您输入的文字。录音、降噪和语音生成都在本机完成。
+
+[![许可证：GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-blue)](../../LICENSE)
+![平台：Apple 芯片的 Mac](https://img.shields.io/badge/platform-Apple%20silicon%20Mac-lightgrey)
+![Python 3.12](https://img.shields.io/badge/python-3.12-blue)
+
+[快速开始](#快速开始) · [命令行](#命令行) · [配置和接口](reference-cn.md)
+
+![生成语音页面：两个可选的示例声音、文字输入框和生成语音按钮](../images/readme/generate.png)
+
+*选择保存好的声音，输入文字，生成语音。图中的声音名称是演示数据，网页界面为中文。*
+
+## 主要功能
+
+- **本机处理**：录音由 `127.0.0.1` 上的服务处理，只有安装依赖和下载模型时需要联网。
+- **网页三步完成**：录音或上传音频，试听并保存，然后生成语音。
+- **降噪可对比**：减少背景杂音，减弱咳嗽和喘息，再从原录音和降噪版中选一版。
+- **两种声音效果**：可在“原声还原”（更接近原录音）和“音色美化”（声音经过修饰）之间切换。
+- **保存一次，重复使用**：两种效果共用保存好的声音。
+- **可接入脚本**：降噪、保存声音和生成语音也可以通过命令行和 HTTP 接口使用。
+
+## 快速开始
+
+需要 Apple 芯片的 Mac、Python 3.12、[uv](https://docs.astral.sh/uv/) 和 [ffmpeg](https://ffmpeg.org/)。模型约占 4.3 GB 磁盘空间，Python 依赖另计。
+
+**1. 安装。** 每个服务使用自己的 Python 环境，不会安装到全局。
+
+```bash
+git clone <repository-url>
+cd mac-voice-clone
+
+for name in cosyvoice qwen3_tts audio_denoise; do
+  uv venv --python 3.12 "$name/.venv"
+  uv pip install --python "$name/.venv/bin/python" -r "$name/requirements.txt"
+done
+```
+
+**2. 启动服务。**
+
+```bash
+sh scripts/restart_all.sh
+```
+
+**3. 打开 <http://127.0.0.1:8010/>**，按页面提示操作。每个模型在第一次使用时从 ModelScope 下载，所以首次运行需要等待较久。
+
+![录音页面：一段供朗读的文字和开始录音按钮](../images/readme/record.png)
+
+*第 1 步：朗读页面上的文字，或上传内容相同的录音。*
+
+需要停止全部服务时，运行 `sh scripts/stop_all.sh`。
+
+## 命令行
+
+在仓库根目录运行。建议使用 5 到 10 秒的清晰录音。
+
+```bash
+# 1. 降噪（可选）
+sh audio_denoise/scripts/denoise.sh sample.wav clean.wav
+
+# 2. 保存声音，并填写录音里说的原文
+sh cosyvoice/scripts/register_voice.sh my_voice clean.wav "录音里说的文字"
+
+# 3. 生成语音
+sh cosyvoice/scripts/synthesize.sh my_voice "要朗读的文字" result.wav
+```
+
+用同一个名称再次保存，会替换原来的声音。以上命令使用“原声还原”；要用“音色美化”，把 `cosyvoice/` 换成 `qwen3_tts/`。
+
+## 工作方式
+
+```mermaid
+flowchart LR
+  A[录音或上传音频] --> B["降噪（可选）<br/>端口 8012"]
+  A --> C[保存的声音]
+  B --> C
+  C --> D["原声还原<br/>端口 8010"]
+  C --> E["音色美化<br/>端口 8011"]
+  D --> F[WAV 文件]
+  E --> F
+```
+
+| 目录 | 作用 | 模型 |
+| --- | --- | --- |
+| `cosyvoice/` | 网页界面和“原声还原” | CosyVoice 3（0.5B，8 位） |
+| `qwen3_tts/` | “音色美化” | Qwen3-TTS（0.6B，8 位） |
+| `audio_denoise/` | 录音降噪 | MossFormer2（48 kHz） |
+| `scripts/` | 启动和停止全部服务 | |
+| `output/` | 保存的声音、生成的语音和日志，不进 Git | |
+
+端口、模型、保存位置和 HTTP 接口见[配置和接口](reference-cn.md)。
+
+## 常见问题
+
+- **服务没有启动**：查看 `output/logs/` 里对应的日志。如果端口被占用，请关闭占用它的程序。
+- **首次运行很慢**：可能正在下载模型，进度会写入 `output/logs/`。
+- **无法使用麦克风**：用 <http://127.0.0.1:8010/> 打开页面，不要直接打开 HTML 文件，并在浏览器中允许使用麦克风。
+
+## 使用须知和限制
+
+- 只克隆您自己的声音，或已得到本人同意的声音。
+- 不要用生成的语音冒充或误导他人。当地规定要求时，请标明是合成语音。
+- `output/` 里有真实的人声，不要提交或公开。
+- 服务没有登录验证，请保持在 `127.0.0.1`，不要开放到互联网。
+
+## 开发
+
+测试会加载真实模型，请先完成安装：
+
+```bash
+cosyvoice/.venv/bin/python cosyvoice/test/test_cosyvoice.py
+qwen3_tts/.venv/bin/python qwen3_tts/test/test_qwen3_tts.py
+audio_denoise/.venv/bin/python audio_denoise/test/test_denoise.py
+```
+
+## 许可证
+
+代码使用 [GPL-3.0](../../LICENSE) 许可证。模型和第三方依赖不包含在本仓库中，遵循各自的许可证。
