@@ -1,0 +1,39 @@
+{
+  "base_url": "http://127.0.0.1:8010",
+  "output_dir": "docs/images/readme",
+  "browser_channel": "chrome",
+  "defaults": {
+    "viewport": {"width": 1440, "height": 900},
+    "wait_ms": 2500,
+    "routes": [
+      {
+        "url": "**/api/v1/voices",
+        "method": "GET",
+        "json": [
+          {"voice_id": "demo_1", "display_name": "示例声音一"},
+          {"voice_id": "demo_2", "display_name": "示例声音二"}
+        ]
+      }
+    ]
+  },
+  "captures": [
+    {
+      "name": "generate.png",
+      "path": "/#generate",
+      "wait_for": "#voiceList input[value='demo_1'] + span",
+      "style_checks": [
+        {"selector": "#step-generate .panel", "property": "position", "equals": "relative"},
+        {"selector": "#step-generate .voices", "property": "display", "not_equals": "block"}
+      ]
+    },
+    {
+      "name": "record.png",
+      "path": "/#record",
+      "wait_for": "#recordBtn",
+      "style_checks": [
+        {"selector": "#scriptCard", "property": "position", "equals": "relative"},
+        {"selector": ".bar", "property": "display", "not_equals": "block"}
+      ]
+    }
+  ]
+}
