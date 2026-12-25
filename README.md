@@ -4,6 +4,8 @@ English | [简体中文](docs/zh-CN/README-cn.md)
 
 Record a short sample of your voice on an Apple silicon Mac, then have that voice read any text you type. Recording, noise reduction and speech generation all run on your own machine.
 
+> **Authorized audio only.** Use your own voice or recordings for which you have the speaker’s explicit consent to clone their voice and any other required permission to use the recording. [Authorized use and disclaimer](#authorized-use-and-disclaimer)
+
 [![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-blue)](LICENSE)
 ![Platform: Apple silicon Mac](https://img.shields.io/badge/platform-Apple%20silicon%20Mac-lightgrey)
 ![Python 3.12](https://img.shields.io/badge/python-3.12-blue)
@@ -101,8 +103,16 @@ Ports, models, storage locations and HTTP endpoints are listed in [Configuration
 
 ## Responsible use and limits
 
-- Only clone your own voice, or a voice whose owner has agreed to it.
-- Do not use generated speech to impersonate or mislead anyone. Label it as synthetic where local rules require it.
+### Authorized use and disclaimer
+
+- **Get permission before cloning.** Use your own voice or obtain the speaker’s explicit consent specifically for voice cloning, along with any other required permission to use the recording. Stay within the scope of that permission when using or sharing the generated audio. Publicly available audio still requires permission for voice cloning under this project’s usage guidance.
+- **No impersonation or fraud.** Do not use this project to impersonate anyone, commit fraud, or mislead others. In mainland China, cloning or using an identifiable voice without permission can infringe the speaker’s civil rights. Using a cloned voice to defraud someone may lead to criminal liability. [PRC Civil Code, Articles 1019 and 1023](https://www.court.gov.cn/zixun/xiangqing/233181.html) · [Supreme People’s Court case on AI voice infringement](https://www.court.gov.cn/zixun/xiangqing/467631.html) · [PRC Criminal Law, Article 266](https://www.samr.gov.cn/zw/zfxxgk/fdzdgknr/bgt/art/2025/art_890f1333b6284c3cbb225c3cd2647c4b.html)
+- **Label synthetic audio when publishing.** Follow the rules that apply where you publish. When using an online platform in mainland China to publish generated audio, proactively disclose that it is synthetic and use the platform’s labeling feature as required. If you deploy this project as an online deep synthesis service in mainland China, check the separate obligations for service providers, including prompting users to inform the speaker and obtain separate consent. [Measures for Labeling AI-Generated Synthetic Content, Article 10](https://www.cac.gov.cn/2025-03/14/c_1743654684782215.htm) · [Provisions on Deep Synthesis in Internet Information Services, Articles 2 and 14](https://www.cac.gov.cn/2022-12/11/c_1672221949354811.htm)
+
+You are responsible for the audio you supply and for how you use or share what you generate. The software is provided as is. The disclaimer of warranty and limitation of liability apply as set out in [GPL-3.0, sections 15–17](LICENSE), subject to applicable law.
+
+### Local deployment
+
 - `output/` contains real voices. Do not commit or publish it.
 - The services have no login. Keep them on `127.0.0.1` and do not expose them to the internet.
 
