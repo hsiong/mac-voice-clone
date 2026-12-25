@@ -1,0 +1,30 @@
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Environments
+.venv/
+.env
+.env.*
+!.env.example
+
+# Downloaded models
+cosyvoice/models/
+qwen3_tts/models/
+audio_denoise/models/
+audio_denoise/checkpoints/
+
+# Saved voices, generated audio and logs
+/output/
+*.log
+
+# IDE and OS
+.DS_Store
+.idea/
+.vscode/
+
+# Prompt records
+docs/prompt.md
+docs/prompt.old.md
+docs/.prompt_archive_last_run
