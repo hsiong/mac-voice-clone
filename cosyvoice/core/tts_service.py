@@ -31,6 +31,7 @@ DEFAULT_MODEL_ID = "mlx-community/Fun-CosyVoice3-0.5B-2512-8bit"
 DEFAULT_S3_TOKENIZER_ID = "mlx-community/S3TokenizerV3"
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 8010
+SPEED_NOOP_EPSILON = 1e-4
 REPO_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_OUTPUT_DIR = REPO_ROOT / "output" / "audio" / "cosyvoice"
 DEFAULT_VOICES_DIR = REPO_ROOT / "output" / "audio" / "voices"
@@ -595,6 +596,41 @@ def _build_output_path(output_name: str | None, explicit_output_path: str | None
 	return out_dir / f"cosyvoice_{timestamp}.wav"
 
 
+def _write_speech_wav(waveform: np.ndarray, sample_rate: int, output_path: Path, speed: float) -> float:
+	"""Writes the speech WAV at the requested speed and returns its duration, because the model itself ignores speed."""
+	if abs(speed - 1.0) <= SPEED_NOOP_EPSILON:
+		sf.write(str(output_path), waveform, sample_rate, subtype="PCM_16")
+		return round(float(waveform.shape[0]) / float(sample_rate), 3)
+
+	# Two equal steps keep each one inside ffmpeg's 0.5-2.0 range for every speed the request allows.
+	step = speed ** 0.5
+	with tempfile.TemporaryDirectory(prefix="cosyvoice-speed-") as tmp_dir:
+		raw_wav = Path(tmp_dir) / "raw.wav"
+		changed_wav = Path(tmp_dir) / "changed.wav"
+		sf.write(str(raw_wav), waveform, sample_rate, subtype="PCM_16")
+		subprocess.run(
+			[
+				"ffmpeg",
+				"-y",
+				"-i",
+				str(raw_wav),
+				"-filter:a",
+				f"atempo={step:.6g},atempo={step:.6g}",
+				"-ar",
+				str(sample_rate),
+				"-c:a",
+				"pcm_s16le",
+				str(changed_wav),
+			],
+			stdout=subprocess.DEVNULL,
+			stderr=subprocess.PIPE,
+			check=True,
+			timeout=60,
+		)
+		shutil.move(str(changed_wav), str(output_path))
+	return round(float(sf.info(str(output_path)).duration), 3)
+
+
 def get_health() -> HealthVo:
 	"""Returns current local TTS service health, model state, and registered voice count."""
 	model_id = resolve_model_id()
@@ -650,7 +686,7 @@ def _synthesize_with_persisted_voice(voice_id: str, req: SynthesizeReq) -> Synth
 	formatted_ref_text = _format_cosyvoice3_ref_text(effective_ref_text)
 
 	mode = "instruct" if clean_instruct else ("zero_shot" if formatted_ref_text else "cross_lingual")
-	logger.info("Synthesizing speech via voice_id='%s' (chars=%d, mode=%s)", clean_id, len(req.text), mode)
+	logger.info("Synthesizing speech via voice_id='%s' (chars=%d, mode=%s, speed=%.2f)", clean_id, len(req.text), mode, req.speed)
 
 	with _MODEL_LOCK:
 		if clean_instruct:
@@ -709,9 +745,7 @@ def _synthesize_with_persisted_voice(voice_id: str, req: SynthesizeReq) -> Synth
 		raise RuntimeError("CosyVoice3 returned empty audio output.")
 
 	output_path = _build_output_path(req.output_name, req.output_path)
-	sf.write(str(output_path), waveform, sample_rate, subtype="PCM_16")
-
-	duration_seconds = round(float(waveform.shape[0]) / float(sample_rate), 3)
+	duration_seconds = _write_speech_wav(waveform, sample_rate, output_path, req.speed)
 	elapsed_seconds = round(time.perf_counter() - start_ts, 3)
 	logger.info("Synthesized WAV saved: %s (voice_id=%s, duration=%.2fs, elapsed=%.2fs)", output_path, clean_id, duration_seconds, elapsed_seconds)
 
@@ -763,7 +797,6 @@ def synthesize_speech(req: SynthesizeReq) -> SynthesizeVo:
 				ref_audio=ref_audio_mx,
 				ref_text=formatted_ref_text,
 				instruct_text=clean_instruct,
-				speed=req.speed,
 				stt_model=None,
 				verbose=False,
 			):
@@ -776,9 +809,7 @@ def synthesize_speech(req: SynthesizeReq) -> SynthesizeVo:
 
 	waveform = np.concatenate(chunks, axis=0)
 	output_path = _build_output_path(req.output_name, req.output_path)
-	sf.write(str(output_path), waveform, sample_rate, subtype="PCM_16")
-
-	duration_seconds = round(float(waveform.shape[0]) / float(sample_rate), 3)
+	duration_seconds = _write_speech_wav(waveform, sample_rate, output_path, req.speed)
 	elapsed_seconds = round(time.perf_counter() - start_ts, 3)
 	out_dir = resolve_output_dir().resolve()
 	audio_url = f"/api/v1/tts/files/{output_path.name}" if output_path.resolve().is_relative_to(out_dir) else ""

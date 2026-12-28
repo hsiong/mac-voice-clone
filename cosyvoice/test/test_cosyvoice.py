@@ -6,6 +6,9 @@ import subprocess
 import sys
 from pathlib import Path
 
+import numpy as np
+import soundfile as sf
+
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(_REPO_ROOT) not in sys.path:
 	sys.path.insert(0, str(_REPO_ROOT))
@@ -14,6 +17,7 @@ from cosyvoice.core.tts_service import (
 	FEATURE_FILENAME,
 	_format_cosyvoice3_instruct_text,
 	_is_feature_current,
+	_write_speech_wav,
 	register_voice,
 	synthesize_speech,
 )
@@ -113,6 +117,21 @@ def test_instruction_carries_the_trained_prefix_once() -> None:
 	assert _format_cosyvoice3_instruct_text("请非常开心地说一句话。") == expected
 	assert _format_cosyvoice3_instruct_text(f"{expected}<|endofprompt|>") == expected
 	assert _format_cosyvoice3_instruct_text("  ") is None
+
+
+def test_speed_changes_the_saved_duration(tmp_path: Path) -> None:
+	"""The saved WAV must follow the requested speed across the whole allowed range, and keep its format."""
+	sample_rate = 24000
+	source_seconds = 2.0
+	timeline = np.arange(int(sample_rate * source_seconds), dtype=np.float32) / sample_rate
+	waveform = 0.3 * np.sin(2.0 * np.pi * 220.0 * timeline)
+	for speed in (0.26, 0.75, 1.0, 1.5, 2.5):
+		output_path = tmp_path / f"speed_{speed}.wav"
+		duration = _write_speech_wav(waveform, sample_rate, output_path, speed)
+		info = sf.info(str(output_path))
+		assert (info.samplerate, info.channels, info.subtype) == (sample_rate, 1, "PCM_16")
+		assert abs(duration - info.duration) < 0.001
+		assert abs(duration - source_seconds / speed) < 0.15, f"speed={speed}, duration={duration}"
 
 
 if __name__ == "__main__":
