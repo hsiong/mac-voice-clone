@@ -208,6 +208,8 @@
 		.voices-note { display: flex; align-items: center; height: 50px; margin-right: 6px; color: var(--soft); text-wrap: balance; }
 		.panel textarea { height: clamp(116px, 20vh, 190px); margin-top: 4px; padding: 16px 20px; line-height: 1.7; resize: none; }
 		.count { color: var(--soft); font-weight: 400; font-variant-numeric: tabular-nums; }
+		.options { display: flex; flex-wrap: wrap; gap: 10px 28px; margin-top: 12px; font-weight: 600; }
+		.option { display: flex; align-items: center; gap: 12px; }
 		#genBtn { width: 100%; margin: 18px 0 12px; }
 		#step-generate .msg { text-align: center; }
 		.result { display: grid; grid-template-rows: 0fr; opacity: 0; transition: grid-template-rows 0.8s var(--spring), opacity 0.5s; }
@@ -416,6 +418,34 @@
 				<div class="label"><label for="synthText">要说的话</label><span class="count" id="textCount"></span></div>
 				<textarea id="synthText" name="text" placeholder="例如：欢迎大家来到今天的活动…" autocomplete="off" aria-describedby="textErr">现在，只需对智能助手说一句话，原本一小时的人工整理，三十秒就能自动完成。</textarea>
 				<p class="field-err" id="textErr" role="alert"></p>
+				<div class="options">
+					<div class="option" id="toneRow" hidden>
+						<label for="toneSelect">语气</label>
+						<div class="pick">
+							<select id="toneSelect" name="tone" autocomplete="off">
+								<option value="">默认</option>
+								<option value="请非常开心地说一句话。" data-key="happy">开心</option>
+								<option value="请非常生气地说一句话。" data-key="angry">生气</option>
+								<option value="请非常伤心地说一句话。" data-key="sad">伤心</option>
+								<option value="Please say a sentence in a very soft voice." data-key="soft">轻柔</option>
+							</select>
+						</div>
+					</div>
+					<div class="option">
+						<label for="speedSelect">语速</label>
+						<div class="pick">
+							<select id="speedSelect" name="speed" autocomplete="off">
+								<option value="0.75" data-key="0.75">0.75 倍</option>
+								<option value="0.9" data-key="0.9">0.9 倍</option>
+								<option value="1" selected>正常</option>
+								<option value="1.1" data-key="1.1">1.1 倍</option>
+								<option value="1.25" data-key="1.25">1.25 倍</option>
+								<option value="1.5" data-key="1.5">1.5 倍</option>
+								<option value="2" data-key="2">2 倍</option>
+							</select>
+						</div>
+					</div>
+				</div>
 				<button type="button" class="btn" id="genBtn">生成语音</button>
 				<p class="msg" id="genMsg" role="status"></p>
 				<div class="result" id="resultCard" inert>
@@ -512,6 +542,9 @@
 		const delVoiceBtn = document.getElementById("delVoiceBtn");
 		const synthText = document.getElementById("synthText");
 		const textCount = document.getElementById("textCount");
+		const toneRow = document.getElementById("toneRow");
+		const toneSelect = document.getElementById("toneSelect");
+		const speedSelect = document.getElementById("speedSelect");
 		const genBtn = document.getElementById("genBtn");
 		const downloadBtn = document.getElementById("downloadBtn");
 		const genMsg = document.getElementById("genMsg");
@@ -530,6 +563,10 @@
 
 		function apiBase() {
 			return engineSelect.value;
+		}
+
+		function updateToneControl() {
+			toneRow.hidden = engineSelect.selectedOptions[0].dataset.key !== "natural";
 		}
 
 		function setMsg(el, text, kind = "") {
@@ -1511,6 +1548,8 @@
 
 			const base = apiBase();
 			const voiceEffect = engineSelect.selectedOptions[0].textContent.trim();
+			const requestBody = { voice_id: voice.voice_id, text, speed: Number(speedSelect.value) };
+			if (!toneRow.hidden && toneSelect.value) requestBody.instruct_text = toneSelect.value;
 			genBtn.disabled = true;
 			pauseOthers(null);
 			setMsg(genMsg, "");
@@ -1519,7 +1558,7 @@
 				const r = await fetch(`${base}/api/v1/tts/synthesize`, {
 					method: "POST",
 					headers: { "Content-Type": "application/json" },
-					body: JSON.stringify({ voice_id: voice.voice_id, text }),
+					body: JSON.stringify(requestBody),
 				});
 				if (!r.ok) throw await responseError(r);
 				const d = await r.json();
@@ -1633,12 +1672,29 @@
 			healthStatus.className = online ? "status-dot" : "status-dot err";
 		}
 
-		// The voice style is part of the address, so a refresh or shared link keeps it.
-		const savedEngine = engineSelect.querySelector(`[data-key="${CSS.escape(new URLSearchParams(location.search).get("style") || "")}"]`);
-		if (savedEngine) engineSelect.value = savedEngine.value;
+		// Style, tone and speed are part of the address, so a refresh or shared link keeps them.
+		const savedOptions = new URLSearchParams(location.search);
+		[engineSelect, toneSelect, speedSelect].forEach(select => {
+			const saved = Array.from(select.options).find(option => option.dataset.key === savedOptions.get(select.name));
+			if (saved) select.value = saved.value;
+		});
+		updateToneControl();
 
+		// Default choices have no key and stay out of the address.
+		function saveOptions() {
+			const params = new URLSearchParams();
+			[engineSelect, toneSelect, speedSelect].forEach(select => {
+				const key = select.selectedOptions[0].dataset.key;
+				if (key) params.set(select.name, key);
+			});
+			history.replaceState(null, "", `?${params}${location.hash}`);
+		}
+
+		toneSelect.addEventListener("change", saveOptions);
+		speedSelect.addEventListener("change", saveOptions);
 		engineSelect.addEventListener("change", () => {
-			history.replaceState(null, "", `?style=${engineSelect.selectedOptions[0].dataset.key}${location.hash}`);
+			saveOptions();
+			updateToneControl();
 			setMsg(genMsg, "");
 			checkHealth();
 			loadVoices();
