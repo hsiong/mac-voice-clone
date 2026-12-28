@@ -40,7 +40,7 @@
 | 8012 | `POST /api/v1/denoise/audio` | 降噪，直接返回 WAV |
 | 8012 | `GET /api/v1/denoise/files/{filename}` | 获取降噪后的文件 |
 
-8010 与 8011 端口的 `POST /api/v1/tts/synthesize` 和 `/api/v1/tts/synthesize/audio` 均支持可选的 `speed` 语速倍率参数，范围为 `(0.25, 2.5]`（默认 `1.0`）。
+8010 与 8011 端口的 `POST /api/v1/tts/synthesize` 和 `/api/v1/tts/synthesize/audio` 均支持可选的 `speed` 语速倍率参数，范围为 `(0.25, 2.5]`（默认 `1.0`）。8010 端口还支持可选的 `instruct_text`，用一句简短的话指定语气，例如 `请非常开心地说一句话。`。
 
 示例：
 
