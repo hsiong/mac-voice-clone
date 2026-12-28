@@ -4,6 +4,7 @@ import concurrent.futures
 import hashlib
 import json
 import logging
+import math
 import os
 import re
 import shutil
@@ -31,6 +32,7 @@ DEFAULT_MODEL_ID = "mlx-community/Qwen3-TTS-12Hz-0.6B-Base-8bit"
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 8011
 DEFAULT_LANG = "auto"
+SPEED_NOOP_EPSILON = 1e-4
 MODULE_ROOT = Path(__file__).resolve().parents[1]
 REPO_ROOT = MODULE_ROOT.parent
 DEFAULT_OUTPUT_DIR = REPO_ROOT / "output" / "audio" / "qwen3_tts"
@@ -317,6 +319,68 @@ def _normalize_audio_to_wav(source_bytes: bytes, source_filename: str, dest_wav:
 	return round(float(info.duration), 3)
 
 
+def _build_atempo_filter(speed: float) -> str:
+	"""Builds a chained ffmpeg atempo filter string covering speed values outside [0.5, 2.0]."""
+	if isinstance(speed, bool) or not math.isfinite(speed) or speed <= 0.0:
+		raise ValueError(f"Invalid speed multiplier: {speed}")
+	factors: list[float] = []
+	remaining = float(speed)
+	while remaining < 0.5:
+		factors.append(0.5)
+		remaining /= 0.5
+	while remaining > 2.0:
+		factors.append(2.0)
+		remaining /= 2.0
+	factors.append(remaining)
+	return ",".join(f"atempo={factor:.6g}" for factor in factors)
+
+
+def _apply_speed_change(source_wav: Path, dest_wav: Path, speed: float, sample_rate: int = 24000) -> float:
+	"""Applies pitch-preserving tempo adjustment via ffmpeg atempo and returns output duration in seconds."""
+	source_path = Path(source_wav).resolve()
+	dest_path = Path(dest_wav).resolve()
+	if not source_path.is_file():
+		raise FileNotFoundError(f"Source WAV not found: {source_path}")
+
+	dest_path.parent.mkdir(parents=True, exist_ok=True)
+	if abs(speed - 1.0) <= SPEED_NOOP_EPSILON:
+		if source_path != dest_path:
+			with tempfile.TemporaryDirectory(dir=dest_path.parent, prefix=".qwen3-tts-speed-") as tmp_dir:
+				tmp_out = Path(tmp_dir) / "out.wav"
+				shutil.copy2(source_path, tmp_out)
+				tmp_out.replace(dest_path)
+		return round(float(sf.info(str(dest_path)).duration), 3)
+
+	atempo_filter = _build_atempo_filter(speed)
+	with tempfile.TemporaryDirectory(dir=dest_path.parent, prefix=".qwen3-tts-speed-") as tmp_dir:
+		tmp_out = Path(tmp_dir) / "out.wav"
+		subprocess.run(
+			[
+				"ffmpeg",
+				"-y",
+				"-i",
+				str(source_path),
+				"-filter:a",
+				atempo_filter,
+				"-ac",
+				"1",
+				"-ar",
+				str(sample_rate),
+				"-c:a",
+				"pcm_s16le",
+				str(tmp_out),
+			],
+			stdout=subprocess.DEVNULL,
+			stderr=subprocess.PIPE,
+			check=True,
+			timeout=60,
+		)
+		tmp_out.replace(dest_path)
+
+	info = sf.info(str(dest_path))
+	return round(float(info.duration), 3)
+
+
 def _load_wav_as_mx_array(wav_path: Path, sample_rate: int = 24000) -> Any:
 	"""Loads a 24kHz mono WAV file directly as float32 MLX array."""
 	import mlx.core as mx
@@ -573,7 +637,7 @@ def synthesize_speech(req: SynthesizeReq) -> SynthesizeVo:
 		ref_text = (req.ref_text or "").strip()
 		used_voice_id = "ad-hoc"
 
-	logger.info("Synthesizing with Qwen3-TTS via voice_id='%s' (chars=%d, lang=%s)", used_voice_id, len(req.text), lang_code)
+	logger.info("Synthesizing with Qwen3-TTS via voice_id='%s' (chars=%d, lang=%s, speed=%.2f)", used_voice_id, len(req.text), lang_code, req.speed)
 	audio_chunks: list[np.ndarray] = []
 	with _MODEL_LOCK:
 		if feature_path is not None:
@@ -596,9 +660,14 @@ def synthesize_speech(req: SynthesizeReq) -> SynthesizeVo:
 
 	waveform = np.concatenate(audio_chunks, axis=0)
 	output_path = _build_output_path(req.output_name, req.output_path)
-	sf.write(str(output_path), waveform, sample_rate, subtype="PCM_16")
-
-	duration_seconds = round(float(waveform.shape[0]) / float(sample_rate), 3)
+	if abs(req.speed - 1.0) > SPEED_NOOP_EPSILON:
+		with tempfile.TemporaryDirectory(prefix="qwen3-tts-speed-") as tmp_dir:
+			raw_wav = Path(tmp_dir) / "raw.wav"
+			sf.write(str(raw_wav), waveform, sample_rate, subtype="PCM_16")
+			duration_seconds = _apply_speed_change(raw_wav, output_path, req.speed, sample_rate=sample_rate)
+	else:
+		sf.write(str(output_path), waveform, sample_rate, subtype="PCM_16")
+		duration_seconds = round(float(waveform.shape[0]) / float(sample_rate), 3)
 	elapsed_seconds = round(time.perf_counter() - start_ts, 3)
 	logger.info("Synthesized Qwen3-TTS WAV saved: %s (voice_id=%s, duration=%.2fs, elapsed=%.2fs)", output_path, used_voice_id, duration_seconds, elapsed_seconds)
 

@@ -14,13 +14,8 @@ from qwen3_tts.core import tts_service
 from qwen3_tts.model.req import RegisterVoiceReq, SynthesizeReq
 
 
-def run_cli() -> None:
-	"""Executes standalone Qwen3-TTS local CLI commands for shell and video pipeline invocation."""
-	logging.basicConfig(
-		level=logging.INFO,
-		format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
-		stream=sys.stderr,
-	)
+def build_parser() -> argparse.ArgumentParser:
+	"""Builds the argument parser for standalone Qwen3-TTS local CLI commands."""
 	parser = argparse.ArgumentParser(description="Standalone Qwen3-TTS local CLI.")
 	sub = parser.add_subparsers(dest="command", required=True)
 
@@ -38,8 +33,18 @@ def run_cli() -> None:
 	syn.add_argument("--out", default="", help="Optional explicit destination WAV path.")
 	syn.add_argument("--output-name", default="", help="Optional output file stem under QWEN3_TTS_OUTPUT_DIR.")
 	syn.add_argument("--lang", default="", help="Optional language code (default 'auto').")
+	syn.add_argument("--speed", type=float, default=1.0, help="Speech speed multiplier.")
+	return parser
 
-	args = parser.parse_args()
+
+def run_cli(argv: list[str] | None = None) -> None:
+	"""Executes standalone Qwen3-TTS local CLI commands for shell and video pipeline invocation."""
+	logging.basicConfig(
+		level=logging.INFO,
+		format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
+		stream=sys.stderr,
+	)
+	args = build_parser().parse_args(argv)
 	if args.command == "register":
 		req = RegisterVoiceReq(
 			voice_id=args.voice_id,
@@ -57,6 +62,7 @@ def run_cli() -> None:
 			voice_id=args.voice_id,
 			text=args.text,
 			lang_code=args.lang or None,
+			speed=args.speed,
 			output_name=args.output_name or None,
 			output_path=args.out or None,
 		)

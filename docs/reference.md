@@ -40,6 +40,8 @@ Interactive documentation is available while the services are running: [8010](ht
 | 8012 | `POST /api/v1/denoise/audio` | Reduce noise and return the WAV |
 | 8012 | `GET /api/v1/denoise/files/{filename}` | Get a processed file |
 
+`POST /api/v1/tts/synthesize` and `/api/v1/tts/synthesize/audio` on ports 8010 and 8011 accept an optional `speed` multiplier in `(0.25, 2.5]` (default `1.0`).
+
 Example:
 
 ```bash
