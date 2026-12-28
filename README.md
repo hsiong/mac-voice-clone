@@ -12,9 +12,9 @@ Record a short sample of your voice on an Apple silicon Mac, then have that voic
 
 [Quick start](#quick-start) · [Command line](#command-line) · [Configuration and API](docs/reference.md)
 
-![The speech page: two demo voices to choose from, a text box, and a button that generates speech](docs/images/readme/generate.png)
+![The speech page: two demo voices to choose from, a text box, tone and speed menus, and a button that generates speech](docs/images/readme/generate.png)
 
-*Pick a saved voice, type the text, and generate speech. The voice names shown are demo data. The web page is in Chinese.*
+*Pick a saved voice, type the text, choose a tone and speed if you like, and generate speech. The voice names shown are demo data. The web page is in Chinese.*
 
 ## Highlights
 
@@ -22,6 +22,7 @@ Record a short sample of your voice on an Apple silicon Mac, then have that voic
 - **Three steps in the browser.** Record or upload a sample, listen and save it, then generate speech.
 - **Noise reduction you can compare.** Reduce background noise and soften coughs and breaths, then choose between the original and the cleaned version.
 - **Two voice styles.** Switch between "原声还原" (closer to the original recording) and "音色美化" (a more polished tone).
+- **Tone and speed.** The "原声还原" style can speak in a happy, angry, sad or soft tone; how strong it sounds varies from run to run. Both styles offer speeds from 0.75× to 2× on the page.
 - **Save once, reuse later.** Both styles share the same saved voices.
 - **Scriptable.** Noise reduction, saving voices and generating speech also work from the command line and over HTTP.
 
@@ -47,13 +48,15 @@ done
 sh scripts/restart_all.sh
 ```
 
+> **Restarting deletes generated audio.** Each run removes the generated speech, noise-reduced recordings and test audio under `output/audio/`, without asking and without using the Trash. Saved voices are kept. Copy anything you need first.
+
 **3. Open <http://127.0.0.1:8010/>** and follow the page. Each model is downloaded from ModelScope the first time it is used, so the first run takes longer.
 
 ![The recording page: a short passage to read aloud and a button that starts recording](docs/images/readme/record.png)
 
 *Step 1: read the passage aloud, or upload a recording of the same text.*
 
-To stop everything, run `sh scripts/stop_all.sh`.
+To stop everything, run `sh scripts/stop_all.sh`. To delete generated audio without restarting, run `sh scripts/clean_cache.sh`.
 
 ## Command line
 
@@ -68,9 +71,12 @@ sh cosyvoice/scripts/register_voice.sh my_voice clean.wav "The words spoken in t
 
 # 3. Generate speech
 sh cosyvoice/scripts/synthesize.sh my_voice "The text to read aloud" result.wav
+
+# With a tone instruction and a speed; use "" as the tone to change only the speed
+sh cosyvoice/scripts/synthesize.sh my_voice "The text to read aloud" result.wav "请非常开心地说一句话。" 1.25
 ```
 
-Saving again under the same name replaces the earlier voice. These commands use the "原声还原" style; for "音色美化", replace `cosyvoice/` with `qwen3_tts/`.
+Saving again under the same name replaces the earlier voice. These commands use the "原声还原" style; for "音色美化", replace `cosyvoice/` with `qwen3_tts/`. That style has no tone setting: the fourth argument of its `synthesize.sh` is the language, such as `auto`, and the fifth is the speed.
 
 ## How it works
 
@@ -90,7 +96,7 @@ flowchart LR
 | `cosyvoice/` | Web page and the "原声还原" style | CosyVoice 3 (0.5B, 8-bit) |
 | `qwen3_tts/` | The "音色美化" style | Qwen3-TTS (0.6B, 8-bit) |
 | `audio_denoise/` | Noise reduction | MossFormer2 (48 kHz) |
-| `scripts/` | Start and stop all services | |
+| `scripts/` | Start and stop all services, delete generated audio | |
 | `output/` | Saved voices, generated audio and logs; ignored by Git | |
 
 Ports, models, storage locations and HTTP endpoints are listed in [Configuration and API](docs/reference.md).
