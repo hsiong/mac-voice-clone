@@ -1,5 +1,6 @@
 #!/bin/sh
 # Restarts the local CosyVoice, Qwen3-TTS and denoise services in the background.
+# Also deletes generated audio on every run; saved voices are kept.
 # Usage: sh scripts/restart_all.sh
 set -u
 
@@ -54,6 +55,9 @@ wait_service() {
 
 sh "${ROOT_DIR}/scripts/stop_all.sh" || exit 1
 mkdir -p "${LOG_DIR}"
+
+# Clean while nothing is running, so no file in use is deleted. A failed cleanup is reported but does not block startup.
+sh "${ROOT_DIR}/scripts/clean_cache.sh"
 
 # Start all services together, then wait for each one to answer.
 start_service cosyvoice "CosyVoice 3" "${COSYVOICE_PORT}"
