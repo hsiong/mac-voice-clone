@@ -135,3 +135,21 @@ audio_denoise/.venv/bin/python audio_denoise/test/test_denoise.py
 ## 许可证
 
 代码使用 [GPL-3.0](../../LICENSE) 许可证。模型和第三方依赖不包含在本仓库中，遵循各自的许可证。
+
+| 模型 | 用途 | 许可证 |
+| --- | --- | --- |
+| [Fun-CosyVoice3-0.5B-2512](https://huggingface.co/FunAudioLLM/Fun-CosyVoice3-0.5B-2512) | 原声还原 | Apache-2.0 |
+| [Qwen3-TTS-12Hz-0.6B-Base](https://huggingface.co/Qwen/Qwen3-TTS-12Hz-0.6B-Base) | 音色美化 | Apache-2.0 |
+| [MossFormer2_SE_48K](https://huggingface.co/alibabasglab/MossFormer2_SE_48K) | 录音降噪 | Apache-2.0 |
+| [Silero VAD](https://github.com/snakers4/silero-vad) | 人声检测 | MIT |
+
+两个语音模型实际下载的是 MLX 转换版：[Fun-CosyVoice3-0.5B-2512-8bit](https://huggingface.co/mlx-community/Fun-CosyVoice3-0.5B-2512-8bit)（配合 [S3TokenizerV3](https://huggingface.co/mlx-community/S3TokenizerV3)）和 [Qwen3-TTS-12Hz-0.6B-Base-8bit](https://huggingface.co/mlx-community/Qwen3-TTS-12Hz-0.6B-Base-8bit)。前两个转换版的页面没有注明许可证，表中列出的是原模型的许可证。
+
+## 致谢
+
+- [CosyVoice](https://github.com/QwenAudio/CosyVoice)：语音模型
+- [Qwen3-TTS](https://github.com/QwenLM/Qwen3-TTS)：语音模型
+- [ClearerVoice-Studio](https://github.com/modelscope/ClearerVoice-Studio)：录音降噪
+- [Silero VAD](https://github.com/snakers4/silero-vad)：人声检测
+- [MLX](https://github.com/ml-explore/mlx)、[mlx-audio](https://github.com/Neywa-Labs/mlx-audio)、[mlx-audio-plus](https://github.com/DePasqualeOrg/mlx-audio-plus)：在 Apple 芯片上运行模型
+- [FFmpeg](https://ffmpeg.org/)：音频转换和语速调整
