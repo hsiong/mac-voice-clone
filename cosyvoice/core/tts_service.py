@@ -444,6 +444,19 @@ def _format_cosyvoice3_ref_text(ref_text: str | None) -> str | None:
 	return f"You are a helpful assistant.<|endofprompt|>{clean_text}"
 
 
+def _format_cosyvoice3_instruct_text(instruct_text: str | None) -> str | None:
+	"""Adds the system prefix CosyVoice3 was trained with; without it the instruction itself is read aloud.
+
+	The end-of-prompt marker is left out because each synthesis path appends it.
+	"""
+	clean_text = (instruct_text or "").replace("<|endofprompt|>", "").strip()
+	if not clean_text:
+		return None
+	if clean_text.startswith("You are a helpful assistant."):
+		return clean_text
+	return f"You are a helpful assistant. {clean_text}"
+
+
 def _read_voice_profile(voice_dir: Path) -> VoiceProfileVo | None:
 	"""Loads a VoiceProfileVo from a persisted voice profile directory."""
 	meta_path = voice_dir / "meta.json"
@@ -632,7 +645,7 @@ def _synthesize_with_persisted_voice(voice_id: str, req: SynthesizeReq) -> Synth
 	text_array = mx.array([text_tokens], dtype=mx.int32)
 	text_len = mx.array([len(text_tokens)], dtype=mx.int32)
 
-	clean_instruct = (req.instruct_text or "").strip() or None
+	clean_instruct = _format_cosyvoice3_instruct_text(req.instruct_text)
 	effective_ref_text = req.ref_text if req.ref_text is not None else profile.ref_text
 	formatted_ref_text = _format_cosyvoice3_ref_text(effective_ref_text)
 
@@ -741,7 +754,7 @@ def synthesize_speech(req: SynthesizeReq) -> SynthesizeVo:
 
 		ref_audio_mx = load_audio(str(norm_wav), sample_rate=sample_rate)
 		formatted_ref_text = _format_cosyvoice3_ref_text(req.ref_text)
-		clean_instruct = (req.instruct_text or "").strip() or None
+		clean_instruct = _format_cosyvoice3_instruct_text(req.instruct_text)
 
 		chunks: list[np.ndarray] = []
 		with _MODEL_LOCK:

@@ -12,6 +12,7 @@ if str(_REPO_ROOT) not in sys.path:
 
 from cosyvoice.core.tts_service import (
 	FEATURE_FILENAME,
+	_format_cosyvoice3_instruct_text,
 	_is_feature_current,
 	register_voice,
 	synthesize_speech,
@@ -104,6 +105,14 @@ def test_feature_is_rebuilt_after_voice_is_re_recorded(tmp_path: Path) -> None:
 
 	os.utime(ref_wav, ns=(3_000, 3_000))
 	assert not _is_feature_current(feature_path, ref_wav)
+
+
+def test_instruction_carries_the_trained_prefix_once() -> None:
+	"""An instruction without the trained prefix would be read aloud instead of setting the tone."""
+	expected = "You are a helpful assistant. 请非常开心地说一句话。"
+	assert _format_cosyvoice3_instruct_text("请非常开心地说一句话。") == expected
+	assert _format_cosyvoice3_instruct_text(f"{expected}<|endofprompt|>") == expected
+	assert _format_cosyvoice3_instruct_text("  ") is None
 
 
 if __name__ == "__main__":
