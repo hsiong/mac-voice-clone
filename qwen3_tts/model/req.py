@@ -29,6 +29,8 @@ class SynthesizeReq(BaseModel):
 	ref_text: str | None = Field(default=None)
 	# Optional language code ('auto', 'chinese', 'english', etc.).
 	lang_code: str | None = Field(default=None)
+	# Speech rate multiplier (1.0 is normal speed).
+	speed: float = Field(default=1.0, gt=0.25, le=2.5)
 	# Optional output filename stem (without .wav extension).
 	output_name: str | None = Field(default=None)
 	# Optional explicit destination WAV file path (primarily for CLI / shell automation).
