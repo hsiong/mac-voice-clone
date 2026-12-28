@@ -135,3 +135,21 @@ audio_denoise/.venv/bin/python audio_denoise/test/test_denoise.py
 ## License
 
 The code is licensed under [GPL-3.0](LICENSE). Models and third-party packages are not included in this repository and keep their own licenses.
+
+| Model | Used for | License |
+| --- | --- | --- |
+| [Fun-CosyVoice3-0.5B-2512](https://huggingface.co/FunAudioLLM/Fun-CosyVoice3-0.5B-2512) | 原声还原 | Apache-2.0 |
+| [Qwen3-TTS-12Hz-0.6B-Base](https://huggingface.co/Qwen/Qwen3-TTS-12Hz-0.6B-Base) | 音色美化 | Apache-2.0 |
+| [MossFormer2_SE_48K](https://huggingface.co/alibabasglab/MossFormer2_SE_48K) | Noise reduction | Apache-2.0 |
+| [Silero VAD](https://github.com/snakers4/silero-vad) | Speech detection | MIT |
+
+The two speech models are downloaded as MLX conversions: [Fun-CosyVoice3-0.5B-2512-8bit](https://huggingface.co/mlx-community/Fun-CosyVoice3-0.5B-2512-8bit) with [S3TokenizerV3](https://huggingface.co/mlx-community/S3TokenizerV3), and [Qwen3-TTS-12Hz-0.6B-Base-8bit](https://huggingface.co/mlx-community/Qwen3-TTS-12Hz-0.6B-Base-8bit). The first two conversion pages do not state a license; the table shows the license of the original model.
+
+## Acknowledgements
+
+- [CosyVoice](https://github.com/QwenAudio/CosyVoice): speech model
+- [Qwen3-TTS](https://github.com/QwenLM/Qwen3-TTS): speech model
+- [ClearerVoice-Studio](https://github.com/modelscope/ClearerVoice-Studio): noise reduction
+- [Silero VAD](https://github.com/snakers4/silero-vad): speech detection
+- [MLX](https://github.com/ml-explore/mlx), [mlx-audio](https://github.com/Neywa-Labs/mlx-audio) and [mlx-audio-plus](https://github.com/DePasqualeOrg/mlx-audio-plus): running the models on Apple silicon
+- [FFmpeg](https://ffmpeg.org/): audio conversion and speed control
