@@ -23,7 +23,8 @@
       "wait_for": "#voiceList input[value='demo_1'] + span",
       "style_checks": [
         {"selector": "#step-generate .panel", "property": "position", "equals": "relative"},
-        {"selector": "#step-generate .voices", "property": "display", "not_equals": "block"}
+        {"selector": "#step-generate .voices", "property": "display", "not_equals": "block"},
+        {"selector": "#step-generate .options", "property": "display", "equals": "flex"}
       ]
     },
     {
